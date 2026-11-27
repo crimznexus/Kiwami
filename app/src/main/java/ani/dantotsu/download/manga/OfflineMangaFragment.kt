@@ -31,14 +31,12 @@ import ani.dantotsu.download.DownloadCompat
 import ani.dantotsu.download.DownloadCompat.Companion.loadOfflineMangaModelCompat
 import ani.dantotsu.download.DownloadedType
 import ani.dantotsu.download.DownloadsManager
-import ani.dantotsu.download.DownloadsManager.Companion.compareName
 import ani.dantotsu.download.DownloadsManager.Companion.getSubDirectory
 import ani.dantotsu.download.findValidName
 import ani.dantotsu.getThemeColor
 import ani.dantotsu.initActivity
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaDetailsActivity
-import ani.dantotsu.media.MediaType
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.setSafeOnClickListener
 import ani.dantotsu.settings.SettingsDialogFragment
@@ -55,7 +53,6 @@ import com.google.gson.GsonBuilder
 import com.google.gson.InstanceCreator
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SChapterImpl
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -70,7 +67,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
     private lateinit var gridView: GridView
     private lateinit var adapter: OfflineMangaAdapter
     private lateinit var total: TextView
-    private var downloadsJob: Job = Job()
+    private var downloadsJob: Job? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -137,6 +134,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
             gridView = view.findViewById(R.id.gridView)
             adapter.notifyNewGrid()
             grid()
+            getDownloads()
 
         }
 
@@ -148,6 +146,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
             gridView = view.findViewById(R.id.gridView1)
             adapter.notifyNewGrid()
             grid()
+            getDownloads()
         }
         gridView =
             if (style == 0) view.findViewById(R.id.gridView) else view.findViewById(R.id.gridView1)
@@ -162,51 +161,38 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
         fadeIn.duration = 300 // animations  pog
         gridView.layoutAnimation = LayoutAnimationController(fadeIn)
         adapter = OfflineMangaAdapter(requireContext(), downloads, this)
-        getDownloads()
         gridView.adapter = adapter
         gridView.scheduleLayoutAnimation()
         total.text =
             if (gridView.count > 0) "Manga and Novels (${gridView.count})" else "Empty List"
         gridView.setOnItemClickListener { _, _, position, _ ->
-            // Get the OfflineMangaModel that was clicked
             val item = adapter.getItem(position) as OfflineMangaModel
-            val media =
-                downloadManager.mangaDownloadedTypes.firstOrNull { it.titleName.compareName(item.title) }
-                    ?: downloadManager.novelDownloadedTypes.firstOrNull {
-                        it.titleName.compareName(
-                            item.title
-                        )
-                    }
-            media?.let {
-                lifecycleScope.launch {
-                    ContextCompat.startActivity(
-                        requireActivity(),
-                        Intent(requireContext(), MediaDetailsActivity::class.java)
-                            .putExtra("media", getMedia(it))
-                            .putExtra("download", true),
-                        null
-                    )
+            val download = item.download ?: return@setOnItemClickListener
+            viewLifecycleOwner.lifecycleScope.launch {
+                val media = withContext(Dispatchers.IO) { getMedia(download) }
+                if (media == null) {
+                    snackString("Unable to load saved title details")
+                    return@launch
                 }
-            } ?: run {
-                snackString("no media found")
+                ContextCompat.startActivity(
+                    requireActivity(),
+                    Intent(requireContext(), MediaDetailsActivity::class.java)
+                        .putExtra("media", media)
+                        .putExtra("download", true),
+                    null
+                )
             }
         }
 
         gridView.setOnItemLongClickListener { _, _, position, _ ->
-            // Get the OfflineMangaModel that was clicked
             val item = adapter.getItem(position) as OfflineMangaModel
-            val type: MediaType =
-                if (downloadManager.mangaDownloadedTypes.any { it.titleName == item.title }) {
-                    MediaType.MANGA
-                } else {
-                    MediaType.NOVEL
-                }
+            val download = item.download ?: return@setOnItemLongClickListener false
             // Alert dialog to confirm deletion
             requireContext().customAlertDialog().apply {
                 setTitle("Delete ${item.title}?")
                 setMessage("Are you sure you want to delete ${item.title}?")
                 setPosButton(R.string.yes) {
-                    downloadManager.removeMedia(item.title, type)
+                    downloadManager.removeMedia(download.titleName, download.type)
                     getDownloads()
                 }
                 setNegButton(R.string.no)
@@ -257,58 +243,18 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
         getDownloads()
     }
 
-    override fun onPause() {
-        super.onPause()
-        downloads = listOf()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        downloads = listOf()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        downloads = listOf()
-    }
-
     private fun getDownloads() {
-        downloads = listOf()
-        if (downloadsJob.isActive) {
-            downloadsJob.cancel()
+        downloadsJob?.cancel()
+        downloadsJob = viewLifecycleOwner.lifecycleScope.launch {
+            val entries = (downloadManager.mangaDownloadedTypes + downloadManager.novelDownloadedTypes)
+                .distinctBy { it.type to it.titleName.findValidName() }
+            downloads = withContext(Dispatchers.IO) {
+                entries.map { loadOfflineMangaModel(it).copy(download = it) }
+            }
+            adapter.setItems(downloads)
+            total.text =
+                if (gridView.count > 0) "Manga and Novels (${gridView.count})" else "Empty List"
         }
-        downloads = listOf()
-        downloadsJob = Job()
-        CoroutineScope(Dispatchers.IO + downloadsJob).launch {
-            val mangaTitles =
-                downloadManager.mangaDownloadedTypes.map { it.titleName.findValidName() }.distinct()
-            val newMangaDownloads = mutableListOf<OfflineMangaModel>()
-            for (title in mangaTitles) {
-                val tDownloads =
-                    downloadManager.mangaDownloadedTypes.filter { it.titleName.findValidName() == title }
-                val download = tDownloads.firstOrNull() ?: continue
-                val offlineMangaModel = loadOfflineMangaModel(download)
-                newMangaDownloads += offlineMangaModel
-            }
-            downloads = newMangaDownloads
-            val novelTitles = downloadManager.novelDownloadedTypes.map { it.titleName }.distinct()
-            val newNovelDownloads = mutableListOf<OfflineMangaModel>()
-            for (title in novelTitles) {
-                val tDownloads =
-                    downloadManager.novelDownloadedTypes.filter { it.titleName.findValidName() == title }
-                val download = tDownloads.firstOrNull() ?: continue
-                val offlineMangaModel = loadOfflineMangaModel(download)
-                newNovelDownloads += offlineMangaModel
-            }
-            downloads += newNovelDownloads
-            withContext(Dispatchers.Main) {
-                adapter.setItems(downloads)
-                total.text =
-                    if (gridView.count > 0) "Manga and Novels (${gridView.count})" else "Empty List"
-                adapter.notifyDataSetChanged()
-            }
-        }
-
     }
 
     /**
@@ -361,7 +307,6 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
             val bannerUri: Uri? = if (banner?.exists() == true) {
                 banner.uri
             } else null
-            if (coverUri == null && bannerUri == null) throw Exception("No cover or banner found, probably compat")
             val title = mediaModel.mainName()
             val score = ((if (mediaModel.userScore == 0) (mediaModel.meanScore
                 ?: 0) else mediaModel.userScore) / 10.0).toString()

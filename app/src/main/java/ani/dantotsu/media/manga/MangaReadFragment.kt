@@ -189,8 +189,9 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                 progress = View.GONE
                 binding.mediaInfoProgressBar.visibility = progress
 
-                if (media.format == "MANGA" || media.format == "ONE SHOT") {
-                    media.selected = model.loadSelected(media)
+                val isDownload = requireActivity().intent.getBooleanExtra("download", false)
+                if (media.manga != null && (isDownload || media.format in listOf("MANGA", "ONE_SHOT", "ONE SHOT"))) {
+                    media.selected = model.loadSelected(media, isDownload)
 
                     subscribed =
                         SubscriptionHelper.getSubscriptions().containsKey(media.id)
@@ -220,7 +221,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                         lifecycleScope.launch(Dispatchers.IO) {
                             val offline =
                                 !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
-                            if (offline) media.selected!!.sourceIndex =
+                            if (isDownload || offline) media.selected!!.sourceIndex =
                                 model.mangaReadSources!!.list.lastIndex
                             model.loadMangaChapters(media, media.selected!!.sourceIndex)
                         }

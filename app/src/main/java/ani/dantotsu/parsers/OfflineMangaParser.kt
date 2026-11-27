@@ -5,6 +5,8 @@ import ani.dantotsu.download.DownloadCompat.Companion.loadChaptersCompat
 import ani.dantotsu.download.DownloadCompat.Companion.loadImagesCompat
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.DownloadsManager.Companion.getSubDirectory
+import ani.dantotsu.download.findValidName
+import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.util.Logger
@@ -79,6 +81,15 @@ class OfflineMangaParser : MangaParser() {
         } else {
             loadImagesCompat(chapterLink, sChapter)
         }
+    }
+
+    override suspend fun autoSearch(mediaObj: Media): ShowResponse? {
+        val title = mediaObj.mainName().findValidName()
+        val entry = downloadManager.mangaDownloadedTypes.firstOrNull {
+            it.titleName.findValidName().equals(title, ignoreCase = true)
+        }
+        return entry?.let { ShowResponse(it.titleName, it.titleName, it.titleName) }
+            ?: super.autoSearch(mediaObj)
     }
 
     override suspend fun search(query: String): List<ShowResponse> {

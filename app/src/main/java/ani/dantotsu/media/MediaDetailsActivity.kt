@@ -174,6 +174,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
 
         val isDownload = intent.getBooleanExtra("download", false)
+        val useLocalDetails = isDownload && media.anime == null
         media.selected = model.loadSelected(media, isDownload)
 
         binding.mediaCoverImage.loadImage(media.cover)
@@ -372,7 +373,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
             anime = false
         }
 
-        selected = media.selected!!.window
+        selected = if (useLocalDetails) 1 else media.selected!!.window
         binding.mediaTitle.translationX = -screenWidth
 
         val infoTab = navBar.createTab(R.drawable.ic_round_info_24, R.string.info, R.id.info)
@@ -427,6 +428,11 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
             binding.mediaTitleCollapse.isFocusableInTouchMode = false
             binding.mediaTitle.isFocusable = false
             binding.mediaTitleCollapse.isFocusable = false
+        }
+
+        if (useLocalDetails) {
+            model.setMedia(media)
+            return
         }
 
         val live = Refresh.activity.getOrPut(this.hashCode()) { MutableLiveData(true) }

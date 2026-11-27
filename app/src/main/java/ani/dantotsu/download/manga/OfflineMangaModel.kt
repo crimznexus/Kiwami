@@ -1,6 +1,7 @@
 package ani.dantotsu.download.manga
 
 import android.net.Uri
+import ani.dantotsu.download.DownloadedType
 
 data class OfflineMangaModel(
     val title: String,
@@ -12,5 +13,6 @@ data class OfflineMangaModel(
     val isOngoing: Boolean,
     val isUserScored: Boolean,
     val image: Uri?,
-    val banner: Uri?
+    val banner: Uri?,
+    val download: DownloadedType? = null
 )

@@ -20,9 +20,9 @@ import org.json.JSONObject
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import uy.kohesive.injekt.Injekt
-import uy.kohesive.injekt.api.get
-import eu.kanade.tachiyomi.network.NetworkHelper
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -39,6 +39,11 @@ import kotlinx.coroutines.launch
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 class LnReaderJsExecutor(private val context: Context) {
 
+    private val pluginClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val envJs: String by lazy {
@@ -51,22 +56,22 @@ class LnReaderJsExecutor(private val context: Context) {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
-    suspend fun searchNovels(jsContent: String, query: String): List<ShowResponse> {
-        val raw = invokePlugin(jsContent, "searchNovels(${jsonStr(query)}, 1)") ?: return emptyList()
+    suspend fun searchNovels(jsContent: String, site: String, query: String): List<ShowResponse> {
+        val raw = invokePlugin(jsContent, site, "searchNovels(${jsonStr(query)}, 1)") ?: return emptyList()
         return parseNovelList(raw)
     }
 
-    suspend fun popularNovels(jsContent: String, page: Int = 1): List<ShowResponse> {
-        val raw = invokePlugin(jsContent, "popularNovels($page, { showLatestNovels: false, filters: {} })") ?: return emptyList()
+    suspend fun popularNovels(jsContent: String, site: String, page: Int = 1): List<ShowResponse> {
+        val raw = invokePlugin(jsContent, site, "popularNovels($page, { showLatestNovels: false, filters: {} })") ?: return emptyList()
         return parseNovelList(raw)
     }
 
-    suspend fun fetchChapterContent(jsContent: String, chapterPath: String): String {
-        return invokePlugin(jsContent, "parseChapter(${jsonStr(chapterPath)})") ?: ""
+    suspend fun fetchChapterContent(jsContent: String, site: String, chapterPath: String): String {
+        return invokePlugin(jsContent, site, "parseChapter(${jsonStr(chapterPath)})") ?: ""
     }
 
-    suspend fun fetchNovelDetails(jsContent: String, novelPath: String): Book? {
-        val raw = invokePlugin(jsContent, "parseNovel(${jsonStr(novelPath)})") ?: return null
+    suspend fun fetchNovelDetails(jsContent: String, site: String, novelPath: String): Book? {
+        val raw = invokePlugin(jsContent, site, "parseNovel(${jsonStr(novelPath)})") ?: return null
         return parseBookDetails(raw, novelPath)
     }
 
@@ -77,20 +82,34 @@ class LnReaderJsExecutor(private val context: Context) {
      *   `JSON.stringify(await plugin.<call>)`
      * and returns the stringified JSON result (or null on failure/timeout).
      */
-    private suspend fun invokePlugin(jsContent: String, call: String): String? =
+    private suspend fun invokePlugin(jsContent: String, site: String, call: String): String? =
         withContext(Dispatchers.Main) {
+            val origin = site.toHttpUrlOrNull()?.takeIf { it.isHttps }
+                ?: return@withContext null
             val deferred = CompletableDeferred<String?>()
             val wv = WebView(context)
             wv.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                blockNetworkLoads = true
                 cacheMode = WebSettings.LOAD_NO_CACHE
             }
 
-            val bridge = JsBridge(deferred, { wv.destroy() }, wv)
+            val bridge = JsBridge(deferred, { wv.destroy() }, wv, origin, pluginClient)
             wv.addJavascriptInterface(bridge, "_kotlinBridge")
             wv.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest
+                ): Boolean = true
+
+                private var initialized = false
+
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    if (initialized) return
+                    initialized = true
                     val js = buildScript(jsContent, call)
                     view?.evaluateJavascript(js, null)
                 }
@@ -102,7 +121,7 @@ class LnReaderJsExecutor(private val context: Context) {
                 withTimeout(30_000L) { deferred.await() }
             } catch (e: Exception) {
                 Logger.log("LnReaderJsExecutor: timeout or error — ${e.message}")
-                val safeErr = e.message?.replace("\"", "\\\"")?.replace("\n", " ") ?: "Unknown Exception"
+                    val safeErr = JSONObject.quote("Plugin request failed")
                 """[{"name": "KOTLIN ERROR: ${safeErr}", "path": "", "cover": ""}]"""
             }
         }
@@ -198,7 +217,9 @@ class LnReaderJsExecutor(private val context: Context) {
     private class JsBridge(
         private val deferred: CompletableDeferred<String?>,
         private val cleanup: () -> Unit,
-        private val webView: WebView
+        private val webView: WebView,
+        private val origin: HttpUrl,
+        private val client: OkHttpClient
     ) {
         @JavascriptInterface
         fun onResult(result: String?) {
@@ -221,16 +242,21 @@ class LnReaderJsExecutor(private val context: Context) {
             val wv = webView ?: return
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val client = Injekt.get<NetworkHelper>().client
+                    val target = url.toHttpUrlOrNull()
+                    require(target != null && target.isHttps &&
+                        target.host == origin.host && target.port == origin.port &&
+                        target.username.isEmpty() && target.password.isEmpty())
                     val opts = JSONObject(optionsJson)
                     val method = opts.optString("method", "GET")
                     val body = opts.optString("body", "")
                     val headersObj = opts.optJSONObject("headers")
 
-                    val reqBuilder = Request.Builder().url(url)
+                    val reqBuilder = Request.Builder().url(target)
                     if (headersObj != null) {
                         headersObj.keys().forEach { key ->
-                            reqBuilder.addHeader(key, headersObj.getString(key))
+                            if (!key.equals("Host", ignoreCase = true)) {
+                                reqBuilder.addHeader(key, headersObj.getString(key))
+                            }
                         }
                     }
 
@@ -241,19 +267,19 @@ class LnReaderJsExecutor(private val context: Context) {
                         reqBuilder.method(method, null)
                     }
 
-                    val response = client.newCall(reqBuilder.build()).execute()
-                    val respText = response.body?.string() ?: ""
-                    val status = response.code
+                    val (status, respText) = client.newCall(reqBuilder.build()).execute().use { response ->
+                        response.code to (response.body?.string() ?: "")
+                    }
 
-                    val safeText = respText.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+                    val safeText = JSONObject.quote(respText)
 
                     withContext(Dispatchers.Main) {
-                        wv.evaluateJavascript("window._finishFetch('${id}', null, ${status}, \"${safeText}\");", null)
+                        wv.evaluateJavascript("window._finishFetch(${JSONObject.quote(id)}, null, $status, $safeText);", null)
                     }
                 } catch (e: Exception) {
-                    val safeErr = e.message?.replace("\"", "\\\"")?.replace("\n", " ") ?: "Unknown"
+                    val safeErr = JSONObject.quote("Plugin request failed")
                     withContext(Dispatchers.Main) {
-                        wv.evaluateJavascript("window._finishFetch('${id}', \"${safeErr}\", 0, \"\");", null)
+                        wv.evaluateJavascript("window._finishFetch(${JSONObject.quote(id)}, $safeErr, 0, '');", null)
                     }
                 }
             }

@@ -2,7 +2,6 @@ package ani.dantotsu.connections.anilist
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import ani.dantotsu.R
 import ani.dantotsu.client
@@ -246,18 +245,11 @@ object Anilist {
     )
 
     fun loginIntent(context: Context) {
-        // Kiwami's own AniList client. Implicit grant (response_type=token) with no
-        // redirect_uri parameter, so AniList sends the token to whatever redirect URL is
-        // registered against this ID — it is `kiwami://auth` (the old `redantotsu://auth` is still accepted) to match the
-        // intent filter in AndroidManifest.xml. No client secret is involved.
-        val clientID = 47328
+        val url = AniListLoginSession.authorizationUri()
         try {
-            CustomTabsIntent.Builder().build().launchUrl(
-                context,
-                Uri.parse("https://anilist.co/api/v2/oauth/authorize?client_id=$clientID&response_type=token")
-            )
+            CustomTabsIntent.Builder().build().launchUrl(context, url)
         } catch (e: ActivityNotFoundException) {
-            openLinkInBrowser("https://anilist.co/api/v2/oauth/authorize?client_id=$clientID&response_type=token")
+            openLinkInBrowser(url.toString())
         }
     }
 

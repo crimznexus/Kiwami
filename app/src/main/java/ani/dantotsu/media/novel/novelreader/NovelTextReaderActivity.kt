@@ -54,6 +54,7 @@ class NovelTextReaderActivity : AppCompatActivity() {
     private val pluginManager: LnReaderPluginManager = Injekt.get()
     private val jsExecutor: LnReaderJsExecutor = Injekt.get()
     private var pluginId: String = ""
+    private var pluginSite: String = ""
     private var jsContent: String = ""
 
     private var chapterLinks: List<ani.dantotsu.FileUrl> = emptyList()
@@ -72,6 +73,7 @@ class NovelTextReaderActivity : AppCompatActivity() {
         novel = intent.getSerializableExtra("novel") as? ShowResponse ?: return finish()
         source = intent.getIntExtra("source", 0)
         pluginId = intent.getStringExtra("pluginId") ?: ""
+        pluginSite = intent.getStringExtra("pluginSite") ?: ""
         val startChapterPath = intent.getStringExtra("startChapterPath")
 
         binding.novelReaderTitle.text = novelName
@@ -90,7 +92,7 @@ class NovelTextReaderActivity : AppCompatActivity() {
                 return@launch
             }
             jsContent = content
-            val book = jsExecutor.fetchNovelDetails(jsContent, novel.link)
+            val book = jsExecutor.fetchNovelDetails(jsContent, pluginSite, novel.link)
             withContext(Dispatchers.Main) {
                 if (book != null && book.links.isNotEmpty()) {
                     chapterLinks = book.links
@@ -165,7 +167,7 @@ class NovelTextReaderActivity : AppCompatActivity() {
         binding.textReaderWebView.loadData("", "text/html", "UTF-8")
 
         lifecycleScope.launch(Dispatchers.IO) {
-            val chapterHtml = jsExecutor.fetchChapterContent(jsContent, chapterLinks[index].url)
+            val chapterHtml = jsExecutor.fetchChapterContent(jsContent, pluginSite, chapterLinks[index].url)
             val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
             val fgColor = if (isDark) "#FFFFFF" else "#000000"
             val bgColor = if (isDark) "#000000" else "#FFFFFF"

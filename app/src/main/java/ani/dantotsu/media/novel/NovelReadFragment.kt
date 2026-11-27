@@ -402,6 +402,7 @@ open class NovelReadFragment : Fragment(), ScanlatorSelectionListener {
                 putExtra("source", media.selected!!.sourceIndex)
                 if (lnParser != null) {
                     putExtra("pluginId", lnParser.plugin.id)
+                    putExtra("pluginSite", lnParser.plugin.site)
                 }
                 putExtra("startChapterPath", chapter.link)
             }

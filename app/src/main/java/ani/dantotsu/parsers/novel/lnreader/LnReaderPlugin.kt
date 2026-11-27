@@ -4,7 +4,6 @@ import java.io.Serializable
 
 /**
  * Represents a single LNReader plugin entry from the plugin index JSON.
- * Index URL: https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json
  */
 data class LnReaderPlugin(
     val id: String,
@@ -18,7 +17,8 @@ data class LnReaderPlugin(
 ) : Serializable {
     companion object {
         private const val serialVersionUID = 1L
-        const val PLUGIN_INDEX_URL =
-            "https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json"
+        internal const val REVISION = "0c8c4a369cd2dfcf89bcc81bfa23c946af834b7a"
+        internal const val SOURCE = "https://raw.githubusercontent.com/LNReader/lnreader-plugins"
+        const val PLUGIN_INDEX_URL = "$SOURCE/$REVISION/.dist/plugins.min.json"
     }
 }

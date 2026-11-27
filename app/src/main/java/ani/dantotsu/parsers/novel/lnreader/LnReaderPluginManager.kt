@@ -28,7 +28,7 @@ class LnReaderPluginManager(private val context: Context) {
     val installedPlugins: StateFlow<List<LnReaderPlugin>> = _installedPlugins
 
     private val pluginDir: File
-        get() = File(context.filesDir, "lnreader_plugins").also { it.mkdirs() }
+        get() = File(context.filesDir, "lnreader_plugins_${LnReaderPlugin.REVISION}").also { it.mkdirs() }
 
     init {
         refreshInstalled()
@@ -42,7 +42,7 @@ class LnReaderPluginManager(private val context: Context) {
      */
     suspend fun fetchAvailablePlugins() = withContext(Dispatchers.IO) {
         try {
-            val json = URL(LnReaderPlugin.PLUGIN_INDEX_URL).readText()
+            val json = readPinnedSource(LnReaderPlugin.PLUGIN_INDEX_URL)
             val arr = JSONArray(json)
             val plugins = mutableListOf<LnReaderPlugin>()
             for (i in 0 until arr.length()) {
@@ -75,11 +75,24 @@ class LnReaderPluginManager(private val context: Context) {
      */
     suspend fun installPlugin(plugin: LnReaderPlugin): Boolean = withContext(Dispatchers.IO) {
         try {
-            val conn = URL(plugin.url).openConnection() as HttpURLConnection
-            conn.connect()
-            val jsContent = conn.inputStream.bufferedReader().readText()
-            conn.disconnect()
-            pluginFile(plugin.id).writeText(jsContent)
+            val file = pluginFile(plugin.id) ?: return@withContext false
+            val entry = _availablePlugins.value.singleOrNull { it.id == plugin.id }
+                ?: return@withContext false
+            val publishedPrefix = "${LnReaderPlugin.SOURCE}/plugins/v3.0.0/"
+            require(entry.url.startsWith(publishedPrefix, ignoreCase = true))
+            val path = entry.url.substring(publishedPrefix.length)
+            require(path.startsWith(".js/src/plugins/") && path.endsWith(".js"))
+            require(path.split('/').none { it == ".." || it.isEmpty() } && '%' !in path && '\\' !in path)
+            val content = readPinnedSource("${LnReaderPlugin.SOURCE}/${LnReaderPlugin.REVISION}/$path")
+            val atomicFile = android.util.AtomicFile(file)
+            val stream = atomicFile.startWrite()
+            try {
+                stream.write(content.toByteArray())
+                atomicFile.finishWrite(stream)
+            } catch (e: Exception) {
+                atomicFile.failWrite(stream)
+                throw e
+            }
             refreshInstalled()
             true
         } catch (e: Exception) {
@@ -90,21 +103,37 @@ class LnReaderPluginManager(private val context: Context) {
 
     /** Deletes the plugin's .js file from internal storage. */
     fun uninstallPlugin(plugin: LnReaderPlugin) {
-        pluginFile(plugin.id).takeIf { it.exists() }?.delete()
+        pluginFile(plugin.id)?.delete()
         refreshInstalled()
     }
 
     /** Returns whether the plugin's .js file exists on disk. */
-    fun isInstalled(plugin: LnReaderPlugin): Boolean = pluginFile(plugin.id).exists()
+    fun isInstalled(plugin: LnReaderPlugin): Boolean = pluginFile(plugin.id)?.exists() == true
 
     /** Reads the JS content of an installed plugin. */
     fun readPluginJs(pluginId: String): String? {
-        return pluginFile(pluginId).takeIf { it.exists() }?.readText()
+        return pluginFile(pluginId)?.takeIf { it.exists() }?.readText()
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private fun pluginFile(pluginId: String) = File(pluginDir, "$pluginId.js")
+    private val validPluginId = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+
+    private fun pluginFile(pluginId: String): File? =
+        if (validPluginId.matches(pluginId)) File(pluginDir, "$pluginId.js") else null
+
+    private fun readPinnedSource(url: String): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            check(connection.responseCode == HttpURLConnection.HTTP_OK)
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     private fun refreshInstalled() {
         val installedIds = pluginDir.listFiles()

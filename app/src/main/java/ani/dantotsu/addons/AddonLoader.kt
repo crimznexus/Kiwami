@@ -17,6 +17,7 @@ import ani.dantotsu.media.AddonType
 import ani.dantotsu.util.Logger
 import dalvik.system.PathClassLoader
 import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.system.getApplicationIcon
 
 class AddonLoader {
@@ -59,16 +60,13 @@ class AddonLoader {
             if (extPkgs.isEmpty()) return null
             if (extPkgs.size > 1) throw IllegalStateException("Multiple extensions with the same package name found")
 
-            val pkgName = extPkgs.first().packageName
-            val pkgInfo = extPkgs.first()
-
-            val appInfo = try {
-                pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
-            } catch (error: PackageManager.NameNotFoundException) {
-                // Unlikely, but the package may have been uninstalled at this point
-                Logger.log(error)
-                throw error
+            val pkgInfo = extPkgs.single()
+            val pkgName = pkgInfo.packageName
+            if (!hasTrustedSigner(pkgInfo, type)) {
+                Logger.log("Rejected add-on with an untrusted signer: $pkgName")
+                return null
             }
+            val appInfo = pkgInfo.applicationInfo ?: return null
 
             val extName =
                 pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Dantotsu: ")
@@ -168,6 +166,30 @@ class AddonLoader {
          * @param pkgInfo the package info
          * @return true if the package is an extension
          */
+        @Suppress("DEPRECATION")
+        private fun hasTrustedSigner(
+            packageInfo: PackageInfo,
+            type: AddonType
+        ): Boolean {
+            val expectedPackage = when (type) {
+                AddonType.DOWNLOAD -> DownloadAddonManager.DOWNLOAD_PACKAGE
+                AddonType.TORRENT -> TorrentAddonManager.TORRENT_PACKAGE
+            }
+            if (packageInfo.packageName != expectedPackage) return false
+
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageInfo.signingInfo?.apkContentsSigners
+            } else {
+                packageInfo.signatures
+            }
+            return signatures?.singleOrNull()?.let { Hash.sha256(it.toByteArray()) } ==
+                OFFICIAL_ADDON_SIGNER_SHA256
+        }
+
+        // Both official add-on release APKs use the same signing certificate.
+        private const val OFFICIAL_ADDON_SIGNER_SHA256 =
+            "256cd9d8641b77b3e10958a2120a2e9ddaa2cc87351f48010d94e4b5059d7492"
+
         private fun isPackageAnExtension(type: String, pkgInfo: PackageInfo): Boolean {
             return pkgInfo.packageName.equals(type)
         }

@@ -2386,11 +2386,12 @@ class ExoplayerView :
         }
     }
 
-    @SuppressLint("UnsafeIntentLaunch")
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         finishAndRemoveTask()
-        startActivity(intent)
+        startActivity(Intent(this, ExoplayerView::class.java).apply {
+            intent.extras?.let { putExtras(it) }
+        })
     }
 
     override fun onDestroy() {

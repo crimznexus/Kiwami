@@ -3,6 +3,8 @@ package ani.dantotsu.settings.saving
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
+import androidx.core.content.edit
+import ani.dantotsu.settings.saving.internal.CredentialCipher
 import ani.dantotsu.settings.saving.internal.Compat
 import ani.dantotsu.settings.saving.internal.Location
 import ani.dantotsu.settings.saving.internal.PreferencePackager
@@ -40,6 +42,14 @@ object PrefManager {
         protectedPreferences =
             context.getSharedPreferences(Location.Protected.location, Context.MODE_PRIVATE)
         Compat.importOldPrefs(context)
+        val protected = getPrefLocation(Location.Protected)
+        for (key in CredentialCipher.keys) {
+            val value = protected.all[key] as? String ?: continue
+            if (CredentialCipher.isEncrypted(value)) continue
+            val encrypted = runCatching { CredentialCipher.encrypt(key, value) }.getOrNull()
+            // Remove legacy plaintext when the device cannot protect it.
+            protected.edit(commit = true) { putString(key, encrypted) }
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -51,7 +61,7 @@ object PrefManager {
                 is Int -> putInt(prefName.name, value)
                 is Float -> putFloat(prefName.name, value)
                 is Long -> putLong(prefName.name, value)
-                is String -> putString(prefName.name, value)
+                is String -> putString(prefName.name, protect(prefName.name, value, prefName.data.prefLocation))
                 is Set<*> -> putStringSet(prefName.name, value as Set<String>)
                 null -> remove(prefName.name)
                 else -> serializeClass(prefName.name, value, prefName.data.prefLocation)
@@ -69,7 +79,7 @@ object PrefManager {
                 Int::class -> pref.getInt(prefName.name, default as Int) as T
                 Float::class -> pref.getFloat(prefName.name, default as Float) as T
                 Long::class -> pref.getLong(prefName.name, default as Long) as T
-                String::class -> pref.getString(prefName.name, default as String?) as T
+                String::class -> readString(pref, prefName.name, prefName.data.prefLocation) as T? ?: default
                 Set::class -> pref.getStringSet(prefName.name, default as Set<String>) as T
 
                 List::class -> deserializeClass(
@@ -98,10 +108,7 @@ object PrefManager {
                 Int::class -> pref.getInt(prefName.name, prefName.data.default as Int) as T
                 Float::class -> pref.getFloat(prefName.name, prefName.data.default as Float) as T
                 Long::class -> pref.getLong(prefName.name, prefName.data.default as Long) as T
-                String::class -> pref.getString(
-                    prefName.name,
-                    prefName.data.default as String?
-                ) as T
+                String::class -> (readString(pref, prefName.name, prefName.data.prefLocation) ?: prefName.data.default) as T
 
                 Set::class -> pref.getStringSet(
                     prefName.name,
@@ -133,7 +140,7 @@ object PrefManager {
                 Int::class -> pref.getInt(prefName.name, default as Int) as T?
                 Float::class -> pref.getFloat(prefName.name, default as Float) as T?
                 Long::class -> pref.getLong(prefName.name, default as Long) as T?
-                String::class -> pref.getString(prefName.name, default as String?) as T?
+                String::class -> readString(pref, prefName.name, prefName.data.prefLocation) as T? ?: default
                 Set::class -> pref.getStringSet(prefName.name, default as Set<String>) as T?
 
                 else -> deserializeClass(prefName.name, default, prefName.data.prefLocation)
@@ -337,7 +344,7 @@ object PrefManager {
 
     fun exportAllPrefs(prefLocation: List<Location>): String {
         return PreferencePackager.pack(
-            prefLocation.associateWith { getPrefLocation(it) }
+            prefLocation.filter { it != Location.Protected }.associateWith { getPrefLocation(it) }
         )
     }
 
@@ -350,6 +357,7 @@ object PrefManager {
 
     @Suppress("UNCHECKED_CAST")
     fun importAllPrefs(prefs: Map<String, *>, prefLocation: Location): Boolean {
+        if (prefLocation == Location.Protected) return true
         val pref = getPrefLocation(prefLocation)
         var hadError = false
         pref.edit().clear().apply()
@@ -395,6 +403,18 @@ object PrefManager {
         }!!
     }
 
+    private fun protect(key: String, value: String, location: Location): String =
+        if (location == Location.Protected && key in CredentialCipher.keys) {
+            CredentialCipher.encrypt(key, value)
+        } else value
+
+    private fun readString(pref: SharedPreferences, key: String, location: Location): String? {
+        val value = pref.getString(key, null) ?: return null
+        return if (location == Location.Protected && key in CredentialCipher.keys) {
+            CredentialCipher.decrypt(key, value)
+        } else value
+    }
+
     private fun <T> serializeClass(key: String, value: T, location: Location) {
         val pref = getPrefLocation(location)
         try {
@@ -404,7 +424,7 @@ object PrefManager {
             }
 
             val serialized = Base64.encodeToString(bos.toByteArray(), Base64.DEFAULT)
-            pref.edit().putString(key, serialized).apply()
+            pref.edit().putString(key, protect(key, serialized, location)).apply()
         } catch (e: Exception) {
             snackString("Error serializing preference: ${e.message}")
             Logger.log(e)
@@ -415,7 +435,7 @@ object PrefManager {
     private fun <T> deserializeClass(key: String, default: T?, location: Location): T? {
         return try {
             val pref = getPrefLocation(location)
-            val serialized = pref.getString(key, null)
+            val serialized = readString(pref, key, location)
             if (serialized != null) {
                 val data = Base64.decode(serialized, Base64.DEFAULT)
                 val bis = ByteArrayInputStream(data)

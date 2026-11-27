@@ -33,7 +33,7 @@ class LnReaderNovelParser(
             Logger.log("LnReaderNovelParser: JS not found for ${plugin.id}")
             return emptyList()
         }
-        return executor.searchNovels(js, query)
+        return executor.searchNovels(js, plugin.site, query)
     }
 
     override suspend fun loadBook(link: String, extra: Map<String, String>?): Book {
@@ -43,7 +43,7 @@ class LnReaderNovelParser(
             description = null,
             links = emptyList()
         )
-        return executor.fetchNovelDetails(js, link) ?: Book(
+        return executor.fetchNovelDetails(js, plugin.site, link) ?: Book(
             name = plugin.name,
             img = plugin.iconUrl,
             description = null,

@@ -4,8 +4,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import ani.dantotsu.R
+import ani.dantotsu.currActivity
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.settings.SettingsExtensionsActivity
+import ani.dantotsu.snackString
 import ani.dantotsu.parsers.novel.NovelExtension
 import ani.dantotsu.parsers.novel.NovelLoadResult
 import ani.dantotsu.util.Logger
@@ -18,6 +24,7 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import tachiyomi.core.util.lang.launchNow
 
 /**
@@ -72,6 +79,7 @@ internal class ExtensionInstallReceiver : BroadcastReceiver() {
                 if (isReplacing(intent)) return
 
                 launchNow {
+                    if (showPendingSignerApproval(context, intent)) return@launchNow
                     when (type) {
                         MediaType.ANIME -> {
                             when (val result = getAnimeExtensionFromIntent(context, intent)) {
@@ -118,6 +126,7 @@ internal class ExtensionInstallReceiver : BroadcastReceiver() {
 
             Intent.ACTION_PACKAGE_REPLACED -> {
                 launchNow {
+                    if (showPendingSignerApproval(context, intent)) return@launchNow
                     when (type) {
                         MediaType.ANIME -> {
                             when (val result = getAnimeExtensionFromIntent(context, intent)) {
@@ -177,6 +186,38 @@ internal class ExtensionInstallReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun showPendingSignerApproval(context: Context, intent: Intent): Boolean {
+        val packageName = getPackageNameFromIntent(intent) ?: return false
+        val extensionType = type ?: return false
+        val approvalRequired = withContext(Dispatchers.IO) {
+            val info = try {
+                context.packageManager.getPackageInfo(packageName, ExtensionLoader.PACKAGE_FLAGS)
+            } catch (_: PackageManager.NameNotFoundException) {
+                return@withContext false
+            }
+            ExtensionLoader.isPackageAnExtension(extensionType, info) &&
+                !ExtensionSignerTrust.allows(context, info)
+        }
+        if (!approvalRequired) return false
+
+        animeListener?.onPackageUninstalled(packageName)
+        mangaListener?.onPackageUninstalled(packageName)
+        novelListener?.onPackageUninstalled(packageName)
+        val activity = currActivity()?.takeUnless { it.isFinishing || it.isDestroyed }
+        val message = context.getString(R.string.extension_installed_review_signer, packageName)
+        val snackbar = activity?.let { snackString(message, it) }
+        if (snackbar != null && activity != null) {
+            snackbar.setAction(R.string.review_extension_signers) {
+                activity.startActivity(Intent(activity, SettingsExtensionsActivity::class.java)
+                    .putExtra(SettingsExtensionsActivity.EXTRA_REVIEW_SIGNERS, true))
+            }
+        } else {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+        return true
     }
 
     /**

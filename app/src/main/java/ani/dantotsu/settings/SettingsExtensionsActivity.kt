@@ -1,6 +1,16 @@
 package ani.dantotsu.settings
 
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import eu.kanade.tachiyomi.extension.util.ExtensionLoader
+import eu.kanade.tachiyomi.extension.util.ExtensionSignerTrust
+import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
+import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
+import ani.dantotsu.parsers.novel.NovelExtensionManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
@@ -30,6 +40,10 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 class SettingsExtensionsActivity : AppCompatActivity() {
+    companion object {
+        internal const val EXTRA_REVIEW_SIGNERS = "reviewExtensionSigners"
+    }
+
     private lateinit var binding: ActivitySettingsExtensionsBinding
     private val extensionInstaller = Injekt.get<BasePreferences>().extensionInstaller()
 
@@ -40,6 +54,9 @@ class SettingsExtensionsActivity : AppCompatActivity() {
         val context = this
         binding = ActivitySettingsExtensionsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_REVIEW_SIGNERS, false)) {
+            reviewExtensionSigners()
+        }
         binding.apply {
             settingsExtensionsLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = statusBarHeight
@@ -81,6 +98,13 @@ class SettingsExtensionsActivity : AppCompatActivity() {
 
             settingsRecyclerView.adapter = SettingsAdapter(
                 arrayListOf(
+                    Settings(
+                        type = 1,
+                        name = getString(R.string.review_extension_signers),
+                        desc = getString(R.string.review_extension_signers_description),
+                        icon = R.drawable.ic_github,
+                        onClick = { reviewExtensionSigners() }
+                    ),
                     Settings(
                         type = 1,
                         name = getString(R.string.anime_add_repository),
@@ -260,5 +284,51 @@ class SettingsExtensionsActivity : AppCompatActivity() {
             }
         }
 
+    }
+
+    @Suppress("DEPRECATION")
+    private fun reviewExtensionSigners() {
+        lifecycleScope.launch {
+            val candidates = withContext(Dispatchers.IO) {
+                packageManager.getInstalledPackages(ExtensionLoader.PACKAGE_FLAGS)
+                    .filter { ExtensionLoader.isExtension(it) && !ExtensionSignerTrust.allows(this@SettingsExtensionsActivity, it) }
+                    .mapNotNull { info ->
+                        ExtensionSignerTrust.fingerprint(info)?.let { info.packageName to it }
+                    }.sortedBy { it.first }
+            }
+            val dialog = MaterialAlertDialogBuilder(this@SettingsExtensionsActivity)
+                .setTitle(R.string.review_extension_signers)
+                .setNegativeButton(android.R.string.cancel, null)
+            if (candidates.isEmpty()) {
+                dialog.setMessage(R.string.no_extension_signers_to_review).show()
+                return@launch
+            }
+            dialog.setItems(candidates.map { it.first }.toTypedArray()) { _, index ->
+                val (packageName, fingerprint) = candidates[index]
+                MaterialAlertDialogBuilder(this@SettingsExtensionsActivity)
+                    .setTitle(packageName)
+                    .setMessage(getString(R.string.extension_signer_confirmation, fingerprint))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.approve_extension_signer) { _, _ ->
+                        lifecycleScope.launch {
+                            val approved = withContext(Dispatchers.IO) {
+                                if (!ExtensionSignerTrust.approve(this@SettingsExtensionsActivity, packageName, fingerprint)) {
+                                    return@withContext false
+                                }
+                                Injekt.get<AnimeExtensionManager>().loadApprovedExtension(packageName)
+                                Injekt.get<MangaExtensionManager>().loadApprovedExtension(packageName)
+                                Injekt.get<NovelExtensionManager>().loadApprovedExtension(packageName)
+                                true
+                            }
+                            if (!approved) {
+                                MaterialAlertDialogBuilder(this@SettingsExtensionsActivity)
+                                    .setMessage(R.string.extension_signer_approval_failed)
+                                    .setPositiveButton(android.R.string.ok, null)
+                                    .show()
+                            }
+                        }
+                    }.show()
+            }.show()
+        }
     }
 }

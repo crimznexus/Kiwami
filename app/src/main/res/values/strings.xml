@@ -554,9 +554,6 @@
     <string name="anilist_down">Seems like Anilist is down, maybe try using a VPN or you can wait for it to come back.</string>
     <string name="failed_to_load_data">Failed to load saved data of %1$d</string>
     <string name="access_not_available">Wasn\'t able to get access</string>
-    <string name="mal_login_uri_not_found">Mal Login : Uri not Found</string>
-    <string name="mal_login_code_challenge_not_found">Mal Login : codeChallenge not found</string>
-    <string name="mal_login_code_not_present">Mal Login : Code not present in redirected URI</string>
     <string name="refresh_token_load_failed">Refresh Token : Failed to load saved token</string>
     <string name="refreshing_token_failed">Refreshing Token Failed</string>
     <string name="episode_release_countdown">Episode %1$d will be released in</string>
@@ -1165,4 +1162,12 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="enhance_none_chosen">No chapters chosen</string>
     <string name="enhance_no_chapters">No chapters loaded yet</string>
     <string name="enhance_started">Enhancing %1$d chapters (%2$d downloading first)</string>
+    <string name="review_extension_signers">Review extension signers</string>
+    <string name="review_extension_signers_description">Approve installed APK extensions before Kiwami runs them</string>
+    <string name="no_extension_signers_to_review">There are no installed extensions awaiting signer approval.</string>
+    <string name="extension_signer_confirmation">This extension can run with Kiwami’s permissions. Only approve it if you trust its publisher and recognize this SHA-256 fingerprint.\n\n%1$s</string>
+    <string name="approve_extension_signer">Approve signer</string>
+    <string name="extension_signer_approval_failed">The installed extension changed or its approval could not be saved.</string>
+    <string name="extension_installed_review_signer">%1$s installed. Review its signer in Settings → Extensions to enable it.</string>
+    <string name="update_check_failed">Could not check for updates. Try again later.</string>
 </resources>

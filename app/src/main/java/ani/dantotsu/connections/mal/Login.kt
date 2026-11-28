@@ -1,61 +1,68 @@
 package ani.dantotsu.connections.mal
 
-import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.R
 import ani.dantotsu.client
-import ani.dantotsu.connections.mal.MAL.clientId
-import ani.dantotsu.connections.mal.MAL.saveResponse
-import ani.dantotsu.logError
-import ani.dantotsu.settings.saving.PrefManager
-import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
 import ani.dantotsu.startMainActivity
 import ani.dantotsu.themes.ThemeManager
-import ani.dantotsu.tryWithSuspend
+import ani.dantotsu.util.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class Login : AppCompatActivity() {
+    private var exchanging = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         ThemeManager(this).applyTheme()
-        try {
-            val data: Uri = intent?.data
-                ?: throw Exception(getString(R.string.mal_login_uri_not_found))
-            val codeChallenge = PrefManager.getVal(PrefName.MALCodeChallenge, null as String?)
-                ?: throw Exception(getString(R.string.mal_login_code_challenge_not_found))
-            val code = data.getQueryParameter("code")
-                ?: throw Exception(getString(R.string.mal_login_code_not_present))
+        handleCallback(intent)
+    }
 
-            snackString(getString(R.string.logging_in_mal))
-            lifecycleScope.launch(Dispatchers.IO) {
-                tryWithSuspend(true) {
-                    val res = client.post(
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleCallback(intent)
+    }
+
+    private fun handleCallback(intent: Intent?) {
+        if (exchanging) return
+        val exchange = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
+            ?.let(MalLoginSession::acceptCallback)
+        if (exchange == null) {
+            finish()
+            return
+        }
+
+        exchanging = true
+        snackString(getString(R.string.logging_in_mal))
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val response = client.post(
                         "https://myanimelist.net/v1/oauth2/token",
                         data = mapOf(
-                            "client_id" to clientId,
-                            "code" to code,
-                            "code_verifier" to codeChallenge,
+                            "client_id" to MAL.clientId,
+                            "code" to exchange.code,
+                            "code_verifier" to exchange.verifier,
                             "grant_type" to "authorization_code"
                         )
                     ).parsed<MAL.ResponseToken>()
-                    saveResponse(res)
-                    MAL.token = res.accessToken
-                    snackString(getString(R.string.getting_user_data))
+                    MAL.saveResponse(response)
+                    MAL.token = response.accessToken
                     MAL.query.getUserData()
-                    launch(Dispatchers.Main) {
-                        startMainActivity(this@Login)
-                    }
                 }
+                startMainActivity(this@Login)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Logger.log("MyAnimeList authorization exchange failed")
+                finish()
             }
-        } catch (e: Exception) {
-            logError(e, snackbar = false)
-            startMainActivity(this)
         }
     }
-
 }

@@ -2,8 +2,6 @@ package ani.dantotsu.connections.mal
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.net.Uri
-import android.util.Base64
 import androidx.browser.customtabs.CustomTabsIntent
 import ani.dantotsu.R
 import ani.dantotsu.client
@@ -14,7 +12,6 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.tryWithSuspend
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.security.SecureRandom
 
 object MAL {
     val query: MALQueries = MALQueries()
@@ -25,23 +22,11 @@ object MAL {
     var userid: Int? = null
 
     fun loginIntent(context: Context) {
-        val codeVerifierBytes = ByteArray(96)
-        SecureRandom().nextBytes(codeVerifierBytes)
-        val codeChallenge = Base64.encodeToString(codeVerifierBytes, Base64.DEFAULT).trimEnd('=')
-            .replace("+", "-")
-            .replace("/", "_")
-            .replace("\n", "")
-
-        PrefManager.setVal(PrefName.MALCodeChallenge, codeChallenge)
-        val request =
-            "https://myanimelist.net/v1/oauth2/authorize?response_type=code&client_id=$clientId&code_challenge=$codeChallenge"
+        val request = MalLoginSession.authorizationUri()
         try {
-            CustomTabsIntent.Builder().build().launchUrl(
-                context,
-                Uri.parse(request)
-            )
+            CustomTabsIntent.Builder().build().launchUrl(context, request)
         } catch (e: ActivityNotFoundException) {
-            openLinkInBrowser(request)
+            openLinkInBrowser(request.toString())
         }
     }
 

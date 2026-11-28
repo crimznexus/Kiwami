@@ -2,95 +2,89 @@ package ani.dantotsu.settings.saving.internal
 
 import android.content.SharedPreferences
 import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonElement
+import com.google.gson.JsonParser
 
-class PreferencePackager {
-    //map one or more preference maps for import/export
+internal object PreferencePackager {
+    private val supportedTypes = setOf(
+        Boolean::class, Int::class, Long::class, Float::class, String::class, Set::class
+    )
+    private val keys = PrefName.entries.filter {
+        it.data.prefLocation.exportable && it.data.type in supportedTypes
+    }.associateBy { it.name }
 
-    companion object {
-
-        /**
-         * @return a json string of the packed preferences
-         */
-        fun pack(map: Map<Location, SharedPreferences>): String {
-            val prefsMap = packagePreferences(map)
-            val gson = Gson()
-            return gson.toJson(prefsMap)
-        }
-
-        /**
-         * @return true if successful, false if error
-         */
-        fun unpack(decryptedJson: String): Boolean {
-            val gson = Gson()
-            val type = object :
-                TypeToken<Map<String, Map<String, Map<String, Any>>>>() {}.type  //oh god...
-            val rawPrefsMap: Map<String, Map<String, Map<String, Any>>> =
-                gson.fromJson(decryptedJson, type)
-
-
-            val deserializedMap = mutableMapOf<String, Map<String, Any?>>()
-
-            rawPrefsMap.forEach { (prefName, prefValueMap) ->
-                val innerMap = mutableMapOf<String, Any?>()
-
-                prefValueMap.forEach { (key, typeValueMap) ->
-
-                    val typeName = typeValueMap["type"] as? String
-                    val value = typeValueMap["value"]
-
-                    innerMap[key] =
-                        when (typeName) {  //weirdly null sometimes so cast to string
-                            "kotlin.Int" -> (value as? Double)?.toInt()
-                            "kotlin.String" -> value.toString()
-                            "kotlin.Boolean" -> value as? Boolean
-                            "kotlin.Float" -> value.toString().toFloatOrNull()
-                            "kotlin.Long" -> (value as? Double)?.toLong()
-                            "java.util.HashSet" -> value as? ArrayList<*>
-                            else -> null
-                        }
-                }
-                deserializedMap[prefName] = innerMap
-            }
-            return unpackagePreferences(deserializedMap)
-        }
-
-        /**
-         * @return a map of location names to a map of preference names to their values
-         */
-        private fun packagePreferences(map: Map<Location, SharedPreferences>): Map<String, Map<String, *>> {
-            val result = mutableMapOf<String, Map<String, *>>()
-            for ((location, preferences) in map) {
-                val prefMap = mutableMapOf<String, Any>()
-                preferences.all.forEach { (key, value) ->
-                    val typeValueMap = mapOf(
-                        "type" to value?.javaClass?.kotlin?.qualifiedName,
+    fun pack(map: Map<Location, SharedPreferences>): String {
+        val result = map.filterKeys { it.exportable }.mapValues { (location, prefs) ->
+            prefs.all.filterKeys { key -> keys[key]?.data?.prefLocation == location }
+                .mapValues { (_, value) ->
+                    mapOf(
+                        "type" to if (value is Set<*>) "java.util.HashSet" else value?.javaClass?.kotlin?.qualifiedName,
                         "value" to value
                     )
-                    prefMap[key] = typeValueMap
                 }
-                result[location.name] = prefMap
+        }.mapKeys { it.key.name }
+        return Gson().toJson(result)
+    }
+
+    fun unpack(decryptedJson: String): Boolean {
+        val imports = parse(decryptedJson) ?: return false
+        PrefManager.applyImportedPrefs(imports)
+        return true
+    }
+
+    internal fun parse(json: String): Map<PrefName, Any>? = runCatching {
+        val result = mutableMapOf<PrefName, Any>()
+        val root = JsonParser.parseString(json).asJsonObject
+        for ((section, entries) in root.entrySet()) {
+            val location = Location.entries.firstOrNull { it.name == section && it.exportable }
+                ?: continue
+            for ((name, record) in entries.asJsonObject.entrySet()) {
+                val key = keys[name] ?: continue
+                val expected = key.data.prefLocation
+                // Older exports placed Reader and NovelReader keys in the same file.
+                if (expected != location &&
+                    !(location == Location.Reader && expected == Location.NovelReader) &&
+                    !(location == Location.NovelReader && expected == Location.Reader)) continue
+                val value = record.asJsonObject.get("value") ?: error("Missing preference value")
+                result[key] = parseValue(key, value)
             }
-            return result
+        }
+        result
+    }.getOrNull()
+
+    private fun parseValue(key: PrefName, value: JsonElement): Any {
+        if (key.data.type == Set::class) {
+            return value.asJsonArray.map { item ->
+                require(item.asJsonPrimitive.isString)
+                item.asString
+            }.toSet()
         }
 
-        /**
-         * @return true if successful, false if error
-         */
-        private fun unpackagePreferences(map: Map<String, Map<String, *>>): Boolean {
-            var success = true
-            map.forEach { (location, prefMap) ->
-                val locationEnum = locationFromString(location)
-                if (!PrefManager.importAllPrefs(prefMap, locationEnum))
-                    success = false
+        val primitive = value.asJsonPrimitive
+        return when (key.data.type) {
+            String::class -> {
+                require(primitive.isString)
+                primitive.asString
             }
-            return success
-        }
-
-        private fun locationFromString(location: String): Location {
-            val loc = Location.entries.find { it.name == location }
-            return loc ?: throw IllegalArgumentException("Location not found")
+            Boolean::class -> {
+                require(primitive.isBoolean)
+                primitive.asBoolean
+            }
+            Int::class -> {
+                require(primitive.isNumber)
+                primitive.asString.toInt()
+            }
+            Long::class -> {
+                require(primitive.isNumber)
+                primitive.asString.toLong()
+            }
+            Float::class -> {
+                require(primitive.isNumber)
+                primitive.asFloat.also { require(it.isFinite()) }
+            }
+            else -> error("Unsupported preference type")
         }
     }
 }

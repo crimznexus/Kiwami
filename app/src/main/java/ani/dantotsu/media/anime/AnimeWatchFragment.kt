@@ -183,7 +183,8 @@ class AnimeWatchFragment : Fragment() {
         model.getMedia().observe(viewLifecycleOwner) {
             if (it != null) {
                 media = it
-                media.selected = model.loadSelected(media)
+                val isDownload = requireActivity().intent.getBooleanExtra("download", false)
+                media.selected = model.loadSelected(media, isDownload)
 
                 subscribed =
                     SubscriptionHelper.getSubscriptions().containsKey(media.id)
@@ -197,7 +198,12 @@ class AnimeWatchFragment : Fragment() {
                 if (!loaded) {
                     model.watchSources = if (media.isAdult) HAnimeSources else AnimeSources
 
-                    val offlineMode =
+                    val offlineMode = isDownload ||
+                        !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
+                    if (offlineMode) {
+                        media.selected!!.sourceIndex = model.watchSources!!.list.lastIndex
+                    }
+                    val useDownloadedSource =
                         model.watchSources!!.isDownloadedSource(media.selected!!.sourceIndex)
 
                     headerAdapter = AnimeWatchAdapter(it, this, model.watchSources!!)
@@ -206,18 +212,14 @@ class AnimeWatchFragment : Fragment() {
                             style ?: PrefManager.getVal(PrefName.AnimeDefaultView),
                             media,
                             this,
-                            offlineMode = offlineMode
+                            offlineMode = useDownloadedSource
                         )
 
                     binding.mediaSourceRecycler.adapter =
                         ConcatAdapter(headerAdapter, episodeAdapter)
 
                     lifecycleScope.launch(Dispatchers.IO) {
-                        val offline =
-                            !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
-                        if (offline) {
-                            media.selected!!.sourceIndex = model.watchSources!!.list.lastIndex
-                        } else {
+                        if (!offlineMode) {
                             val kitsuEpisodes = async { model.loadKitsuEpisodes(media) }
                             val anifyEpisodes = async { model.loadAnifyEpisodes(media.id) }
                             val fillerEpisodes = async { model.loadFillerEpisodes(media) }

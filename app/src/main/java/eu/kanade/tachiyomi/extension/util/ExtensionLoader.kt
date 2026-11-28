@@ -210,13 +210,8 @@ internal object ExtensionLoader {
     ): AnimeLoadResult {
         val pkgManager = context.packageManager
 
-        val appInfo = try {
-            pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
-        } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
-            return AnimeLoadResult.Error
-        }
+        if (!ExtensionSignerTrust.allows(context, pkgInfo)) return AnimeLoadResult.Error
+        val appInfo = pkgInfo.applicationInfo ?: return AnimeLoadResult.Error
 
         val extName = pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Aniyomi: ")
         val versionName = pkgInfo.versionName
@@ -313,13 +308,8 @@ internal object ExtensionLoader {
     ): MangaLoadResult {
         val pkgManager = context.packageManager
 
-        val appInfo = try {
-            pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
-        } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
-            return MangaLoadResult.Error
-        }
+        if (!ExtensionSignerTrust.allows(context, pkgInfo)) return MangaLoadResult.Error
+        val appInfo = pkgInfo.applicationInfo ?: return MangaLoadResult.Error
 
         val extName =
             pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Tachiyomi: ")
@@ -417,13 +407,8 @@ internal object ExtensionLoader {
     ): NovelLoadResult {
         val pkgManager = context.packageManager
 
-        val appInfo = try {
-            pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
-        } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
-            return NovelLoadResult.Error(error)
-        }
+        if (!ExtensionSignerTrust.allows(context, pkgInfo)) return NovelLoadResult.Error(SecurityException("Novel extension signer has not been approved"))
+        val appInfo = pkgInfo.applicationInfo ?: return NovelLoadResult.Error(SecurityException("Novel extension signer has not been approved"))
 
         val extName =
             pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Tachiyomi: ")
@@ -466,7 +451,10 @@ internal object ExtensionLoader {
      *
      * @param pkgInfo The package info of the application.
      */
-    private fun isPackageAnExtension(type: MediaType, pkgInfo: PackageInfo): Boolean {
+    internal fun isExtension(info: PackageInfo): Boolean =
+        MediaType.entries.any { isPackageAnExtension(it, info) }
+
+    internal fun isPackageAnExtension(type: MediaType, pkgInfo: PackageInfo): Boolean {
 
         return if (type == MediaType.NOVEL) {
             pkgInfo.packageName.startsWith("some.random")

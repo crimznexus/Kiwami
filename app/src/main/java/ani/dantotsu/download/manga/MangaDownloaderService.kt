@@ -34,7 +34,6 @@ import ani.dantotsu.media.manga.MangaReadFragment.Companion.EXTRA_CHAPTER_NUMBER
 import ani.dantotsu.snackString
 import ani.dantotsu.util.Logger
 import ani.dantotsu.util.NumberConverter.Companion.ofLength
-import com.anggrayudi.storage.file.deleteRecursively
 import com.anggrayudi.storage.file.forceDelete
 import com.anggrayudi.storage.file.openOutputStream
 import com.google.gson.GsonBuilder
@@ -42,24 +41,27 @@ import com.google.gson.InstanceCreator
 import eu.kanade.tachiyomi.data.notification.Notifications.CHANNEL_DOWNLOADER_PROGRESS
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SChapterImpl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import tachiyomi.core.util.lang.launchIO
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Queue
+import java.util.UUID
+import ani.dantotsu.download.findValidName
+import com.anggrayudi.storage.file.openInputStream
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class MangaDownloaderService : Service() {
@@ -69,8 +71,8 @@ class MangaDownloaderService : Service() {
     private val downloadsManager: DownloadsManager = Injekt.get<DownloadsManager>()
 
     private val downloadJobs = mutableMapOf<String, Job>()
-    private val mutex = Mutex()
-    private var isCurrentlyProcessing = false
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var queueJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? {
         // This is only required for bound services.
@@ -106,6 +108,7 @@ class MangaDownloaderService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        serviceScope.cancel()
         MangaServiceDataSingleton.downloadQueue.clear()
         downloadJobs.clear()
         MangaServiceDataSingleton.isServiceRunning = false
@@ -114,51 +117,31 @@ class MangaDownloaderService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         snackString("Download started")
-        val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        serviceScope.launch {
-            mutex.withLock {
-                if (!isCurrentlyProcessing) {
-                    isCurrentlyProcessing = true
-                    processQueue()
-                    isCurrentlyProcessing = false
-                }
+        if (queueJob?.isActive != true) {
+            queueJob = serviceScope.launch {
+                processQueue()
+                stopSelf()
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun processQueue() {
-        CoroutineScope(Dispatchers.Default).launch {
-            while (MangaServiceDataSingleton.downloadQueue.isNotEmpty()) {
-                val task = MangaServiceDataSingleton.downloadQueue.poll()
-                if (task != null) {
-                    val job = launch { download(task) }
-                    mutex.withLock {
-                        downloadJobs[task.chapter] = job
-                    }
-                    job.join()
-                    mutex.withLock {
-                        downloadJobs.remove(task.chapter)
-                    }
-                    updateNotification()
-                }
-                if (MangaServiceDataSingleton.downloadQueue.isEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        stopSelf()
-                    }
-                }
-            }
+    private suspend fun processQueue() {
+        while (true) {
+            val task = MangaServiceDataSingleton.downloadQueue.poll() ?: return
+            val job = serviceScope.launch { download(task) }
+            downloadJobs[task.chapter] = job
+            job.join()
+            downloadJobs.remove(task.chapter)
+            updateNotification()
         }
     }
 
     fun cancelDownload(chapter: String) {
-        CoroutineScope(Dispatchers.Default).launch {
-            mutex.withLock {
-                downloadJobs[chapter]?.cancel()
-                downloadJobs.remove(chapter)
-                MangaServiceDataSingleton.downloadQueue.removeAll { it.chapter == chapter }
-                updateNotification() // Update the notification after cancellation
-            }
+        serviceScope.launch {
+            downloadJobs.remove(chapter)?.cancel()
+            MangaServiceDataSingleton.downloadQueue.removeAll { it.chapter == chapter }
+            updateNotification()
         }
     }
 
@@ -168,7 +151,7 @@ class MangaDownloaderService : Service() {
         val text = if (pendingDownloads > 0) {
             "Pending downloads: $pendingDownloads"
         } else {
-            "All downloads completed"
+            "No pending downloads"
         }
         builder.setContentText(text)
         if (ActivityCompat.checkSelfPermission(
@@ -199,7 +182,7 @@ class MangaDownloaderService : Service() {
                     true
                 }
 
-                val deferredMap = mutableMapOf<Int, Deferred<Bitmap?>>()
+                broadcastDownloadStarted(task.uniqueName)
                 builder.setContentText("Downloading ${task.title} - ${task.chapter}")
                 if (notifi) {
                     withContext(Dispatchers.Main) {
@@ -213,84 +196,82 @@ class MangaDownloaderService : Service() {
                     false,
                     task.title
                 ) ?: throw Exception("Base output directory not found")
-                val outputDir = getSubDirectory(
-                    this@MangaDownloaderService,
-                    MediaType.MANGA,
-                    false,
-                    task.title,
-                    task.chapter
-                ) ?: throw Exception("Output directory not found")
+                val chapterName = task.chapter.findValidName()
+                require(chapterName.isNotBlank() && !chapterName.startsWith(STAGING_PREFIX))
+                val outputDir = baseOutputDir.createDirectory(temporaryName())
+                    ?: error("Could not create staging directory")
+                try {
+                    coroutineScope {
+                        val deferredMap = mutableMapOf<Int, Deferred<Unit>>()
+                        var farthest = 0
+                        for ((index, image) in task.imageData.withIndex()) {
+                            if (deferredMap.size >= task.simultaneousDownloads) {
+                                deferredMap.values.awaitAll()
+                                deferredMap.clear()
+                            }
 
-                outputDir.deleteRecursively(this@MangaDownloaderService, true)
+                            deferredMap[index] = async(Dispatchers.IO) {
+                                var bitmap: Bitmap? = null
+                                var retryCount = 0
 
-                var farthest = 0
-                for ((index, image) in task.imageData.withIndex()) {
-                    if (deferredMap.size >= task.simultaneousDownloads) {
+                                while (bitmap == null && retryCount < task.retries) {
+                                    bitmap = image.fetchAndProcessImage(
+                                        image.page,
+                                        image.source
+                                    )
+                                    if (bitmap == null) {
+                                        snackString("${task.chapter} - Retrying to download page ${index.ofLength(3)}, attempt ${retryCount + 1}.")
+                                    }
+                                    retryCount++
+                                }
+
+                                if (bitmap == null) {
+                                    throw Exception("${task.chapter} - Unable to download all pages after $retryCount attempts. Try again.")
+                                }
+
+                                saveToDisk("${index.ofLength(3)}.jpg", outputDir, bitmap)
+                                withContext(Dispatchers.Main) {
+                                    farthest++
+                                    builder.setProgress(task.imageData.size, farthest, false)
+                                    broadcastDownloadProgress(
+                                        task.uniqueName,
+                                        (farthest * 100 / task.imageData.size).coerceAtMost(99)
+                                    )
+                                    if (notifi) notificationManager.notify(NOTIFICATION_ID, builder.build())
+                                }
+                            }
+                        }
+
                         deferredMap.values.awaitAll()
-                        deferredMap.clear()
                     }
 
-                    deferredMap[index] = async(Dispatchers.IO) {
-                        var bitmap: Bitmap? = null
-                        var retryCount = 0
-
-                        while (bitmap == null && retryCount < task.retries) {
-                            bitmap = image.fetchAndProcessImage(
-                                image.page,
-                                image.source
-                            )
-                            if (bitmap == null) {
-                                snackString("${task.chapter} - Retrying to download page ${index.ofLength(3)}, attempt ${retryCount + 1}.")
-                            }
-                            retryCount++
-                        }
-
-                        if (bitmap == null) {
-                            outputDir.deleteRecursively(this@MangaDownloaderService, false)
-                            throw Exception("${task.chapter} - Unable to download all pages after $retryCount attempts. Try again.")
-                        }
-
-                        saveToDisk("${index.ofLength(3)}.jpg", outputDir, bitmap)
-                        farthest++
-
-                        builder.setProgress(task.imageData.size, farthest, false)
-
-                        broadcastDownloadProgress(
-                            task.uniqueName,
-                            farthest * 100 / task.imageData.size
+                    saveMediaInfo(task, baseOutputDir)
+                    ensureActive()
+                    publishMangaDocument(baseOutputDir, outputDir, chapterName)
+                    downloadsManager.addDownload(
+                        DownloadedType(
+                            task.title,
+                            task.chapter,
+                            MediaType.MANGA,
+                            scanlator = task.scanlator,
                         )
-                        if (notifi) {
-                            withContext(Dispatchers.Main) {
-                                notificationManager.notify(NOTIFICATION_ID, builder.build())
-                            }
-                        }
-                        bitmap
-                    }
-                }
-
-                deferredMap.values.awaitAll()
-
-                withContext(Dispatchers.Main) {
-                    builder.setContentText("${task.title} - ${task.chapter} Download complete")
-                        .setProgress(0, 0, false)
-                    if (notifi) {
-                        notificationManager.notify(NOTIFICATION_ID, builder.build())
-                    }
-                }
-
-                saveMediaInfo(task, baseOutputDir)
-                downloadsManager.addDownload(
-                    DownloadedType(
-                        task.title,
-                        task.chapter,
-                        MediaType.MANGA,
-                        scanlator = task.scanlator,
                     )
-                )
-                broadcastDownloadFinished(task.uniqueName)
-                snackString("${task.title} - ${task.chapter} Download finished")
-                ChapterEnhanceService.onChapterDownloaded(this@MangaDownloaderService, task.title, task.chapter)
+                    broadcastDownloadFinished(task.uniqueName)
+                    snackString("${task.title} - ${task.chapter} Download finished")
+                    ChapterEnhanceService.onChapterDownloaded(this@MangaDownloaderService, task.title, task.chapter)
+                    withContext(Dispatchers.Main) {
+                        builder.setContentText("${task.title} - ${task.chapter} Download complete")
+                            .setProgress(0, 0, false)
+                        if (notifi) notificationManager.notify(NOTIFICATION_ID, builder.build())
+                    }
+                } finally {
+                    if (outputDir.name?.startsWith(STAGING_PREFIX) == true) {
+                        runCatching { outputDir.delete() }.onFailure { Logger.log(it) }
+                    }
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.log("Exception while downloading file: ${e.message}")
             snackString("Exception while downloading file: ${e.message}")
@@ -306,59 +287,46 @@ class MangaDownloaderService : Service() {
         directory: DocumentFile,
         bitmap: Bitmap
     ) {
+        val file = directory.createFile("image/jpeg", fileName)
+            ?: error("Could not create $fileName")
+        val output = file.openOutputStream(this, false) ?: error("Could not open $fileName")
+        output.use {
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)) {
+                "Could not encode $fileName"
+            }
+        }
+    }
+
+    private suspend fun saveMediaInfo(task: DownloadTask, directory: DocumentFile) {
+        val gson = GsonBuilder()
+            .registerTypeAdapter(SChapter::class.java, InstanceCreator<SChapter> { SChapterImpl() })
+            .create()
+        val existing = directory.findFile("media.json")
+        val readable = runCatching {
+            existing?.openInputStream(this)?.bufferedReader()?.use {
+                gson.fromJson(it, Media::class.java)?.manga != null
+            } == true
+        }.getOrDefault(false)
+        if (readable) return
+
+        val media = checkNotNull(gson.fromJson(gson.toJson(task.sourceMedia), Media::class.java))
+        media.cover = media.cover?.let { downloadImage(it, directory, "cover.jpg") }
+        media.banner = media.banner?.let { downloadImage(it, directory, "banner.jpg") }
+
+        val staged = directory.createFile("application/json", temporaryName() + ".json")
+            ?: error("Could not create temporary manga metadata")
         try {
-            directory.findFile(fileName)?.forceDelete(this)
-            val file =
-                directory.createFile("image/jpeg", fileName) ?: throw Exception("File not created")
-
-            file.openOutputStream(this, false).use { outputStream ->
-                if (outputStream == null) throw Exception("Output stream is null")
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
-            }
-        } catch (e: Exception) {
-            println("Exception while saving image: ${e.message}")
-            snackString("Exception while saving image: ${e.message}")
-            Injekt.get<CrashlyticsInterface>().logException(e)
-        }
-    }
-
-    @OptIn(DelicateCoroutinesApi::class)
-    private fun saveMediaInfo(task: DownloadTask, directory: DocumentFile) {
-        launchIO {
-            directory.findFile("media.json")?.forceDelete(this@MangaDownloaderService)
-            val file = directory.createFile("application/json", "media.json")
-                ?: throw Exception("File not created")
-            val gson = GsonBuilder()
-                .registerTypeAdapter(SChapter::class.java, InstanceCreator<SChapter> {
-                    SChapterImpl() // Provide an instance of SChapterImpl
-                })
-                .create()
-            val mediaJson = gson.toJson(task.sourceMedia)
-            val media = gson.fromJson(mediaJson, Media::class.java)
-            if (media != null) {
-                media.cover = media.cover?.let { downloadImage(it, directory, "cover.jpg") }
-                media.banner = media.banner?.let { downloadImage(it, directory, "banner.jpg") }
-
-                val jsonString = gson.toJson(media)
-                withContext(Dispatchers.Main) {
-                    try {
-                        file.openOutputStream(this@MangaDownloaderService, false).use { output ->
-                            if (output == null) throw Exception("Output stream is null")
-                            output.write(jsonString.toByteArray())
-                        }
-                    } catch (e: android.system.ErrnoException) {
-                        e.printStackTrace()
-                        Toast.makeText(
-                            this@MangaDownloaderService,
-                            "Error while saving: ${e.localizedMessage}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
+            val output = staged.openOutputStream(this, false) ?: error("Could not open manga metadata")
+            output.bufferedWriter(Charsets.UTF_8).use { it.write(gson.toJson(media)) }
+            publishMangaDocument(directory, staged, "media.json")
+        } finally {
+            if (staged.name?.startsWith(STAGING_PREFIX) == true) {
+                runCatching { staged.delete() }.onFailure { Logger.log(it) }
             }
         }
     }
 
+    private fun temporaryName() = "$STAGING_PREFIX${UUID.randomUUID()}"
 
     private suspend fun downloadImage(url: String, directory: DocumentFile, name: String): String? =
         withContext(Dispatchers.IO) {
@@ -366,6 +334,8 @@ class MangaDownloaderService : Service() {
             println("Downloading url $url")
             try {
                 connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
                 connection.connect()
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                     throw Exception("Server returned HTTP ${connection.responseCode} ${connection.responseMessage}")
@@ -380,6 +350,8 @@ class MangaDownloaderService : Service() {
                     }
                 }
                 return@withContext file.uri.toString()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.printStackTrace()
                 withContext(Dispatchers.Main) {
@@ -451,6 +423,7 @@ class MangaDownloaderService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1103
+        internal const val STAGING_PREFIX = ".kiwami-stage-"
         const val ACTION_CANCEL_DOWNLOAD = "action_cancel_download"
         const val EXTRA_CHAPTER = "extra_chapter"
     }
@@ -463,4 +436,21 @@ object MangaServiceDataSingleton {
 
     @Volatile
     var isServiceRunning: Boolean = false
+}
+
+internal fun publishMangaDocument(parent: DocumentFile, staged: DocumentFile, name: String) {
+    val previous = parent.findFile(name)
+    if (previous != null) {
+        val backupName = MangaDownloaderService.STAGING_PREFIX + UUID.randomUUID() + if (previous.isFile) ".json" else ""
+        check(previous.renameTo(backupName)) { "Could not preserve existing $name" }
+    }
+    try {
+        check(staged.renameTo(name)) { "Could not publish $name" }
+    } catch (e: Exception) {
+        if (previous != null && !previous.renameTo(name)) {
+            Logger.log("Could not restore $name after publication failure")
+        }
+        throw e
+    }
+    if (previous != null) runCatching { previous.delete() }.onFailure { Logger.log(it) }
 }

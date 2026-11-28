@@ -14,7 +14,7 @@ internal object CredentialCipher {
     private const val ALIAS = "kiwami-preference-credentials"
     private const val PREFIX = "gcm1:"
     private const val IV_SIZE = 12
-    val keys = setOf(PrefName.AnilistToken.name, PrefName.MALToken.name, PrefName.MALCodeChallenge.name)
+    val keys = setOf(PrefName.AnilistToken.name, PrefName.MALToken.name)
 
     fun isEncrypted(value: String) = value.startsWith(PREFIX)
 

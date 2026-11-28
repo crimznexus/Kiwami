@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="ani.dantotsu.protected.xml" />
+        <exclude domain="sharedpref" path="kiwami.extension_signers.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="ani.dantotsu.protected.xml" />
+        <exclude domain="sharedpref" path="kiwami.extension_signers.xml" />
     </device-transfer>
 </data-extraction-rules>

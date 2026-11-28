@@ -85,6 +85,13 @@ class NovelExtensionManager(private val context: Context) {
         ExtensionInstallReceiver().setNovelListener(NovelInstallationListener()).register(context)
     }
 
+    internal fun loadApprovedExtension(packageName: String) {
+        val result = ExtensionLoader.loadNovelExtensionFromPkgName(context, packageName)
+        if (result is NovelLoadResult.Success) {
+            NovelInstallationListener().onExtensionUpdated(result.extension)
+        }
+    }
+
     private fun initNovelExtensions() {
         val novelExtensions = ExtensionLoader.loadNovelExtensions(context)
 

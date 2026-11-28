@@ -174,7 +174,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
 
         val isDownload = intent.getBooleanExtra("download", false)
-        val useLocalDetails = isDownload && media.anime == null
+        val useLocalDetails = isDownload
         media.selected = model.loadSelected(media, isDownload)
 
         binding.mediaCoverImage.loadImage(media.cover)

@@ -42,7 +42,7 @@ object AppUpdater {
                     .parsed<GithubResponse>()
             } catch (e: Exception) {
                 Logger.log("Update check failed: ${e.message}")
-                if (post) snackString(activity.getString(R.string.no_update_found))
+                if (post) snackString(activity.getString(R.string.update_check_failed))
                 return@tryWithSuspend
             }
             val version = release.tagName.removePrefix("v")

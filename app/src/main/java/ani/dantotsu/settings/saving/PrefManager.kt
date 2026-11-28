@@ -43,6 +43,9 @@ object PrefManager {
             context.getSharedPreferences(Location.Protected.location, Context.MODE_PRIVATE)
         Compat.importOldPrefs(context)
         val protected = getPrefLocation(Location.Protected)
+        if (protected.contains("MALCodeChallenge")) {
+            protected.edit(commit = true) { remove("MALCodeChallenge") }
+        }
         for (key in CredentialCipher.keys) {
             val value = protected.all[key] as? String ?: continue
             if (CredentialCipher.isEncrypted(value)) continue
@@ -349,45 +352,8 @@ object PrefManager {
     }
 
 
-    /**
-     * @param prefs Map of preferences to import
-     * @param prefLocation Location to import to
-     * @return true if successful, false if error
-     */
-
-    @Suppress("UNCHECKED_CAST")
-    fun importAllPrefs(prefs: Map<String, *>, prefLocation: Location): Boolean {
-        if (prefLocation == Location.Protected) return true
-        val pref = getPrefLocation(prefLocation)
-        var hadError = false
-        pref.edit().clear().apply()
-        with(pref.edit()) {
-            prefs.forEach { (key, value) ->
-                when (value) {
-                    is Boolean -> putBoolean(key, value)
-                    is Int -> putInt(key, value)
-                    is Float -> putFloat(key, value)
-                    is Long -> putLong(key, value)
-                    is String -> putString(key, value)
-                    is HashSet<*> -> putStringSet(key, value as Set<String>)
-                    is ArrayList<*> -> putStringSet(key, arrayListToSet(value))
-                    is Set<*> -> putStringSet(key, value as Set<String>)
-                    else -> hadError = true
-                }
-            }
-            apply()
-            return if (hadError) {
-                snackString("Error importing preferences")
-                false
-            } else {
-                snackString("Preferences imported")
-                true
-            }
-        }
-    }
-
-    private fun arrayListToSet(arrayList: ArrayList<*>): Set<String> {
-        return arrayList.map { it.toString() }.toSet()
+    internal fun applyImportedPrefs(values: Map<PrefName, Any>) {
+        values.forEach { (key, value) -> setVal(key, value) }
     }
 
     private fun getPrefLocation(prefLoc: Location): SharedPreferences {

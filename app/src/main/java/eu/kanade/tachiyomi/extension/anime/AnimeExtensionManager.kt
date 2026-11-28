@@ -100,6 +100,13 @@ class AnimeExtensionManager(
     /**
      * Loads and registers the installed animeextensions.
      */
+    internal fun loadApprovedExtension(packageName: String) {
+        val result = ExtensionLoader.loadAnimeExtensionFromPkgName(context, packageName)
+        if (result is AnimeLoadResult.Success) {
+            InstallationListener().onExtensionUpdated(result.extension)
+        }
+    }
+
     private fun initAnimeExtensions() {
         val animeextensions = ExtensionLoader.loadAnimeExtensions(context)
 

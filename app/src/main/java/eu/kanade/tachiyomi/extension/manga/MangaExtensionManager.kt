@@ -97,6 +97,13 @@ class MangaExtensionManager(
     /**
      * Loads and registers the installed extensions.
      */
+    internal fun loadApprovedExtension(packageName: String) {
+        val result = ExtensionLoader.loadMangaExtensionFromPkgName(context, packageName)
+        if (result is MangaLoadResult.Success) {
+            InstallationListener().onExtensionUpdated(result.extension)
+        }
+    }
+
     private fun initExtensions() {
         val extensions = ExtensionLoader.loadMangaExtensions(context)
 

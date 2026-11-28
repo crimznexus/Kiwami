@@ -6,6 +6,7 @@ import ani.dantotsu.download.DownloadCompat.Companion.loadImagesCompat
 import ani.dantotsu.download.DownloadsManager
 import ani.dantotsu.download.DownloadsManager.Companion.getSubDirectory
 import ani.dantotsu.download.findValidName
+import ani.dantotsu.download.manga.MangaDownloaderService
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
@@ -37,7 +38,7 @@ class OfflineMangaParser : MangaParser() {
                     items.titleName == mangaLink &&
                             items.chapterName == it.name
                 }?.scanlator ?: "Unknown"
-                if (it.isDirectory) {
+                if (it.isDirectory && it.name?.startsWith(MangaDownloaderService.STAGING_PREFIX) == false) {
                     val chapter = MangaChapter(
                         it.name!!,
                         "$mangaLink/${it.name}",

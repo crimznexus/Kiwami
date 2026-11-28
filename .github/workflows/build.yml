@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v*']
     paths-ignore:
       - '**.md'
       - '.github/ISSUE_TEMPLATE/**'
@@ -11,6 +12,9 @@ on:
       - '**.md'
       - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -56,3 +60,137 @@ jobs:
           # Matches the custom outputFileName in app/build.gradle; one APK per ABI
           # split plus the universal one.
           path: app/build/outputs/apk/fdroid/alpha/Kiwami-*-alpha.apk
+
+
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+      # Keep reporting the existing lint errors while the baseline is addressed.
+      - name: Android lint
+        continue-on-error: true
+        run: ./gradlew lintFdroidAlpha
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint
+          path: app/build/reports/lint-results-fdroidAlpha.*
+      - name: Run Android workflow smoke tests
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo no | avdmanager create avd --force --name kiwami-ci --package 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd kiwami-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/kiwami-emulator.log" 2>&1 &
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "[:space:]")" = "1" ]; do sleep 2; done'
+          adb shell input keyevent 82
+
+          # Exclude device benchmarks and tests that use real external accounts or APK downloads.
+          classes=(
+            ani.dantotsu.AppUpdaterTest
+            ani.dantotsu.connections.anilist.AniListLoginSessionTest
+            ani.dantotsu.connections.mal.MalLoginSessionTest
+            ani.dantotsu.settings.saving.PreferencePackagerTest
+            ani.dantotsu.download.manga.MangaPublicationTest
+          )
+          selected=$(IFS=,; echo "${classes[*]}")
+          ./gradlew connectedFdroidAlphaAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$selected"
+      - name: Upload emulator and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-tests
+          path: |
+            ${{ runner.temp }}/kiwami-emulator.log
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate release version
+        run: |
+          set -euo pipefail
+          version=$(awk '$1 == "versionName" {gsub(/"/, "", $2); print $2; exit}' app/build.gradle)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && "$GITHUB_REF_NAME" == "v$version" ]] || {
+            echo "::error::Release tag must match app/build.gradle versionName"; exit 1;
+          }
+          chmod +x ./gradlew
+      - name: Build and verify signed release APKs
+        env:
+          KIWAMI_RELEASE_KEYSTORE_BASE64: ${{ secrets.KIWAMI_RELEASE_KEYSTORE_BASE64 }}
+          KIWAMI_RELEASE_STORE_PASSWORD: ${{ secrets.KIWAMI_RELEASE_STORE_PASSWORD }}
+          KIWAMI_RELEASE_KEY_ALIAS: ${{ secrets.KIWAMI_RELEASE_KEY_ALIAS }}
+          KIWAMI_RELEASE_KEY_PASSWORD: ${{ secrets.KIWAMI_RELEASE_KEY_PASSWORD }}
+          KIWAMI_RELEASE_CERT_SHA256: ${{ vars.KIWAMI_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for name in KIWAMI_RELEASE_KEYSTORE_BASE64 KIWAMI_RELEASE_STORE_PASSWORD KIWAMI_RELEASE_KEY_ALIAS KIWAMI_RELEASE_KEY_PASSWORD KIWAMI_RELEASE_CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Configure $name before publishing signed Kiwami releases."
+              exit 1
+            fi
+          done
+          umask 077
+          export KIWAMI_SIGNING="$RUNNER_TEMP/kiwami-release.properties"
+          trap 'rm -f "$KIWAMI_SIGNING" "$RUNNER_TEMP/kiwami-release.keystore"' EXIT
+          printf '%s' "$KIWAMI_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/kiwami-release.keystore"
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          values = {
+              "storeFile": os.path.join(os.environ["RUNNER_TEMP"], "kiwami-release.keystore"),
+              "storePassword": os.environ["KIWAMI_RELEASE_STORE_PASSWORD"],
+              "keyAlias": os.environ["KIWAMI_RELEASE_KEY_ALIAS"],
+              "keyPassword": os.environ["KIWAMI_RELEASE_KEY_PASSWORD"],
+          }
+          newline = chr(10)
+          backslash = chr(92)
+          properties = newline.join(
+              key + "=" + json.dumps(value)[1:-1].replace(" ", backslash + " ")
+              for key, value in values.items()
+          )
+          Path(os.environ["KIWAMI_SIGNING"]).write_text(properties + newline, encoding="ascii")
+          PYTHON
+          unset KIWAMI_RELEASE_KEYSTORE_BASE64 KIWAMI_RELEASE_STORE_PASSWORD KIWAMI_RELEASE_KEY_ALIAS KIWAMI_RELEASE_KEY_PASSWORD
+          ./gradlew assembleFdroidRelease
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          expected=$(printf '%s' "$KIWAMI_RELEASE_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          for abi in arm64-v8a armeabi-v7a universal; do
+            apk="app/build/outputs/apk/fdroid/release/Kiwami-$abi-release.apk"
+            actual=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [[ "$actual" == "$expected" ]] || {
+              echo "::error::Release signer mismatch for $abi"; exit 1;
+            }
+          done
+      - name: Publish release for the in-app updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          folder=app/build/outputs/apk/fdroid/release
+          assets=("$folder/Kiwami-arm64-v8a-release.apk" "$folder/Kiwami-armeabi-v7a-release.apk" "$folder/Kiwami-universal-release.apk")
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Kiwami $GITHUB_REF_NAME" "${assets[@]}"

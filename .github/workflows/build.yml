@@ -42,6 +42,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Fetch ncnn for Android
+        run: sh tools/enhance/fetch_ncnn.sh
       - name: Build fdroid alpha APKs
         run: ./gradlew assembleFdroidAlpha
 
@@ -74,6 +76,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Make gradlew executable
         run: chmod +x ./gradlew
+      - name: Fetch ncnn for Android
+        run: sh tools/enhance/fetch_ncnn.sh
       # Keep reporting the existing lint errors while the baseline is addressed.
       - name: Android lint
         continue-on-error: true
@@ -88,8 +92,18 @@ jobs:
         run: |
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name kiwami-ci --package 'system-images;android-35;google_apis;x86_64'
+          sdk_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          if [[ ! -x "$sdk_bin/sdkmanager" || ! -x "$sdk_bin/avdmanager" ]]; then
+            sdk_bin=$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' -printf '%h\n' | sort -V | tail -n 1)
+          fi
+          if [[ ! -x "$sdk_bin/sdkmanager" || ! -x "$sdk_bin/avdmanager" ]]; then
+            echo "::error::Android SDK Command-Line Tools not found under $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          image='system-images;android-35;google_apis;x86_64'
+          "$sdk_bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'platform-tools' 'emulator' "$image"
+          "$sdk_bin/avdmanager" create avd --force --name kiwami-ci --package "$image" <<< no
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           "$ANDROID_HOME/emulator/emulator" -avd kiwami-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/kiwami-emulator.log" 2>&1 &
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "[:space:]")" = "1" ]; do sleep 2; done'
@@ -136,6 +150,8 @@ jobs:
             echo "::error::Release tag must match app/build.gradle versionName"; exit 1;
           }
           chmod +x ./gradlew
+      - name: Fetch ncnn for Android
+        run: sh tools/enhance/fetch_ncnn.sh
       - name: Build and verify signed release APKs
         env:
           KIWAMI_RELEASE_KEYSTORE_BASE64: ${{ secrets.KIWAMI_RELEASE_KEYSTORE_BASE64 }}

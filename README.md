@@ -65,7 +65,7 @@ Kiwami (極み) means "the pinnacle" in Japanese.
 ### Build
 - **Own package and signing key** — Kiwami installs as `app.kiwami`, next to (not over) ReDantotsu; development builds use `app.kiwami.alpha`.
 - **Smaller APK** — the 4.6 MB animated WebP splash is replaced by a 17 KB raster.
-- **Buildable F-Droid flavor** — the `google-services`/Crashlytics plugins are applied only when a `google` variant is built, so the Firebase-free `fdroid` build no longer demands a `google-services.json`.
+- **No Firebase, one build** — the Google Play flavor with Firebase Analytics/Crashlytics is gone (Kiwami ships through GitHub Releases, not the Play Store). There are no product flavors any more and no `google-services.json` is needed.
 - **Android 7.0+** — `minSdk` is 24 so default interface methods survive in the APK; extensions call them at runtime.
 
 ## 🪄 AI Page Enhancer
@@ -128,20 +128,15 @@ cd Kiwami
 # Native dependency of the page enhancer's GPU path (once; kept out of git)
 sh tools/enhance/fetch_ncnn.sh
 
-# Build the F-Droid flavor — no Firebase config needed
-./gradlew assembleFdroidAlpha
+./gradlew assembleAlpha
 ```
 
-The `google` flavor additionally needs an `app/google-services.json` (see `app/google-services.json.example`, whose `package_name` must match the `applicationId` in `app/build.gradle`):
-
-```bash
-./gradlew assembleGoogleAlpha
-```
+Gradle 8.11 needs JDK 17–23 to run (CI uses 21). If your default Java is newer, set `org.gradle.java.home` in `~/.gradle/gradle.properties` to a JDK 21 install.
 
 ABI splits are enabled, so `app/build/outputs/apk/` contains `armeabi-v7a` and `arm64-v8a` APKs plus a universal one. x86_64 emulators need the **universal** APK:
 
 ```bash
-adb install -r -t app/build/outputs/apk/fdroid/alpha/Kiwami-universal-alpha.apk
+adb install -r -t app/build/outputs/apk/alpha/Kiwami-universal-alpha.apk
 ```
 
 Alpha builds install as `app.kiwami.alpha`, so they sit next to a release install.
@@ -158,7 +153,7 @@ keyPassword=...
 ```
 
 ```bash
-./gradlew assembleFdroidRelease
+./gradlew assembleRelease
 ```
 
 Without that file the release build falls back to the debug key, which Android treats as a different app.
@@ -168,7 +163,7 @@ Without that file the release build falls back to the debug key, which Android t
 Instrumented tests (currently the page enhancer) run on a connected device or emulator:
 
 ```bash
-./gradlew connectedFdroidAlphaAndroidTest
+./gradlew connectedAlphaAndroidTest
 ```
 
 ## 🎯 Features

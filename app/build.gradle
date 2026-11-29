@@ -11,19 +11,6 @@ def gitCommitHash = providers.exec {
     commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
 }.standardOutput.asText.get().trim()
 
-// These have to be applied at the project level: `apply plugin` inside a
-// productFlavor block leaks to every flavor, which forced the Firebase-free
-// fdroid build to demand a google-services.json. Only apply them when a google
-// variant is actually being built, so the fdroid build stays self-contained and
-// a missing google-services.json still fails loudly for google builds.
-def buildingGoogleFlavor = gradle.startParameter.taskNames.any {
-    it.toLowerCase().contains("google")
-}
-if (buildingGoogleFlavor || file("google-services.json").exists()) {
-    apply plugin: 'com.google.gms.google-services'
-    apply plugin: 'com.google.firebase.crashlytics'
-}
-
 android {
     compileSdk 35
 
@@ -73,20 +60,6 @@ android {
                 keyAlias signingProps.keyAlias
                 keyPassword signingProps.keyPassword
             }
-        }
-    }
-
-    flavorDimensions += "store"
-    productFlavors {
-        fdroid {
-            // F-Droid specific configuration
-            dimension "store"
-            versionNameSuffix "-fdroid"
-        }
-        google {
-            // Google Play specific configuration
-            dimension "store"
-            isDefault true
         }
     }
 
@@ -171,10 +144,6 @@ android {
 
 dependencies {
 
-//  FireBase
-    googleImplementation platform('com.google.firebase:firebase-bom:33.0.0')
-    googleImplementation 'com.google.firebase:firebase-analytics-ktx:22.0.0'
-    googleImplementation 'com.google.firebase:firebase-crashlytics-ktx:19.0.0'
 //  Core
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.browser:browser:1.8.0'

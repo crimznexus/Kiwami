@@ -133,7 +133,7 @@ before switching `BASE_LOCATION`, rather than just editing the constant.
 
 | String | Current value | Effect |
 |---|---|---|
-| `repo` | `crimznexus/Kiwami` | Drives the GitHub contributors call and (google flavor only) the update checker |
+| `repo` | `crimznexus/Kiwami` | Drives the GitHub contributors call and the update checker |
 | `github` | `https://github.com/crimznexus/Kiwami` | About screen link |
 | `discord` | `https://discord.gg/fYEJmDsDz9` | **ReDantotsu's server** |
 | `telegram` | `https://t.me/redantotsu` | **ReDantotsu's channel** |
@@ -162,10 +162,9 @@ Renaming these is a large mechanical refactor with zero visible benefit:
 
 ---
 
-## 7. Firebase (google flavor only)
+## 7. Firebase (removed)
 
-`app/google-services.json` is gitignored and absent. The `google` flavor needs one whose
-`android_client_info.package_name` matches `applicationId` exactly — the committed
-[google-services.json.example](app/google-services.json.example) says `ani.dantotsu`, which
-is stale and will fail with "No matching client found". The `fdroid` flavor needs none and
-uses a no-op `CrashlyticsFactory`.
+Kiwami is not on the Play Store, so the `google` flavor and its Firebase Analytics /
+Crashlytics dependencies were removed in 1.0.10; there are no product flavors left.
+`CrashlyticsFactory` always returns the no-op `CrashlyticsStub`, and no
+`google-services.json` is needed.

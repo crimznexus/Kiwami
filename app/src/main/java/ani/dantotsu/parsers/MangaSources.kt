@@ -1,15 +1,20 @@
 package ani.dantotsu.parsers
 
 import ani.dantotsu.Lazier
-import ani.dantotsu.lazyList
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
 
 object MangaSources : MangaReadSources() {
-    override var list: List<Lazier<BaseParser>> = emptyList()
+    private val downloadedSource = Lazier<BaseParser>({ OfflineMangaParser() }, "Downloaded")
+    private val sources = MutableStateFlow(listOf(downloadedSource))
+    val updates = sources.asStateFlow()
+    override var list: List<Lazier<BaseParser>>
+        get() = sources.value
+        private set(value) { sources.value = value }
     var pinnedMangaSources: List<String> = emptyList()
     var isInitialized = false
 
@@ -19,11 +24,8 @@ object MangaSources : MangaReadSources() {
                 ?: emptyList()
 
         // Initialize with the first value from StateFlow
-        val initialExtensions = fromExtensions.first()
-        list = createParsersFromExtensions(initialExtensions) + Lazier(
-            { OfflineMangaParser() },
-            "Downloaded"
-        )
+        val initialExtensions = fromExtensions.value
+        list = createParsersFromExtensions(initialExtensions) + downloadedSource
         isInitialized = true
 
         // Update as StateFlow emits new values
@@ -31,20 +33,14 @@ object MangaSources : MangaReadSources() {
             list = sortPinnedMangaSources(
                 createParsersFromExtensions(extensions),
                 pinnedMangaSources
-            ) + Lazier(
-                { OfflineMangaParser() },
-                "Downloaded"
-            )
+            ) + downloadedSource
         }
     }
 
     fun performReorderMangaSources() {
         //remove the downloaded source from the list to avoid duplicates
         list = list.filter { it.name != "Downloaded" }
-        list = sortPinnedMangaSources(list, pinnedMangaSources) + Lazier(
-            { OfflineMangaParser() },
-            "Downloaded"
-        )
+        list = sortPinnedMangaSources(list, pinnedMangaSources) + downloadedSource
     }
 
     private fun createParsersFromExtensions(extensions: List<MangaExtension.Installed>): List<Lazier<BaseParser>> {
@@ -69,6 +65,5 @@ object MangaSources : MangaReadSources() {
 }
 
 object HMangaSources : MangaReadSources() {
-    private val aList: List<Lazier<BaseParser>> = lazyList()
-    override val list = listOf(aList, MangaSources.list).flatten()
+    override val list: List<Lazier<BaseParser>> get() = MangaSources.list
 }

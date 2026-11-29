@@ -1162,6 +1162,12 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="enhance_none_chosen">No chapters chosen</string>
     <string name="enhance_no_chapters">No chapters loaded yet</string>
     <string name="enhance_started">Enhancing %1$d chapters (%2$d downloading first)</string>
+    <string name="enhance_bar_title">Refining %1$s</string>
+    <string name="enhance_bar_preparing">Preparing pages…</string>
+    <string name="enhance_bar_page">Page %1$d of %2$d</string>
+    <string name="enhance_bar_chapters">Chapter %1$d of %2$d</string>
+    <string name="enhance_bar_percent">%1$d%%</string>
+    <string name="enhance_cancelled">Enhancing cancelled</string>
     <string name="review_extension_signers">Review extension signers</string>
     <string name="review_extension_signers_description">Approve installed APK extensions before Kiwami runs them</string>
     <string name="no_extension_signers_to_review">There are no installed extensions awaiting signer approval.</string>

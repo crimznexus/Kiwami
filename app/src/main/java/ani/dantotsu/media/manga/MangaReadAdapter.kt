@@ -1,6 +1,7 @@
 package ani.dantotsu.media.manga
 
 import android.content.Intent
+import ani.dantotsu.settings.SettingsExtensionsActivity
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -123,7 +124,7 @@ class MangaReadAdapter(
             media.selected!!.sourceIndex.let { if (it >= mangaReadSources.names.size) 0 else it }
         setLanguageList(media.selected!!.langIndex, source)
         if (mangaReadSources.names.isNotEmpty() && source in 0 until mangaReadSources.names.size) {
-            binding.mediaSource.setText(mangaReadSources.names[source])
+            binding.mediaSource.setText(mangaReadSources.names[source], false)
             mangaReadSources[source].apply {
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
@@ -132,15 +133,27 @@ class MangaReadAdapter(
         media.selected?.scanlators?.let {
             hiddenScanlators.addAll(it)
         }
+        val reviewSigners = fragment.getString(R.string.review_extension_signers)
         binding.mediaSource.setAdapter(
             ArrayAdapter(
                 fragment.requireContext(),
                 R.layout.item_dropdown,
-                mangaReadSources.names
+                mangaReadSources.names + reviewSigners
             )
         )
         binding.mediaSourceTitle.isSelected = true
-        binding.mediaSource.setOnItemClickListener { _, _, i, _ ->
+        binding.mediaSource.setOnItemClickListener { parent, _, position, _ ->
+            val name = parent.getItemAtPosition(position) as? String ?: return@setOnItemClickListener
+            if (name == reviewSigners) {
+                val context = fragment.requireContext()
+                context.startActivity(Intent(context, SettingsExtensionsActivity::class.java)
+                    .putExtra(SettingsExtensionsActivity.EXTRA_REVIEW_SIGNERS, true))
+                binding.mediaSource.setText(mangaReadSources.names.getOrNull(source).orEmpty(), false)
+                return@setOnItemClickListener
+            }
+            val names = mangaReadSources.names
+            val i = if (names.getOrNull(position) == name) position else names.indexOf(name)
+            if (i < 0) return@setOnItemClickListener
             fragment.onSourceChange(i).apply {
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
@@ -148,9 +161,7 @@ class MangaReadAdapter(
                 setLanguageList(defaultLanguageIndex(i), i)
             }
             subscribeButton(false)
-            // Invalidate if it's the last source
-            val invalidate = i == mangaReadSources.names.size - 1
-            fragment.loadChapters(i, invalidate)
+            fragment.loadChapters(i, true)
         }
 
         binding.mediaSourceLanguage.setOnItemClickListener { _, _, i, _ ->
@@ -555,7 +566,7 @@ class MangaReadAdapter(
 
 
                 if (!sourceFound && PrefManager.getVal(PrefName.SearchSources)) {
-                    if (binding.mediaSource.adapter.count > media.selected!!.sourceIndex + 1) {
+                    if (mangaReadSources.names.size > media.selected!!.sourceIndex + 1) {
                         val nextIndex = media.selected!!.sourceIndex + 1
                         binding.mediaSource.setText(
                             binding.mediaSource.adapter

@@ -228,6 +228,30 @@ class AnimeWatchFragment : Fragment() {
                         }
                         model.loadEpisodes(media, media.selected!!.sourceIndex)
                     }
+                    var previousNames = model.watchSources!!.names
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        AnimeSources.updates.collect {
+                            val names = model.watchSources!!.names
+                            if (names == previousNames || names.isEmpty()) return@collect
+                            val selected = media.selected ?: return@collect
+                            val oldIndex = selected.sourceIndex
+                            val oldName = previousNames.getOrNull(oldIndex)
+                            val offline = isDownload || !isOnline(binding.root.context) ||
+                                PrefManager.getVal<Boolean>(PrefName.OfflineMode)
+                            val newIndex = when {
+                                offline -> names.lastIndex
+                                oldName == null -> oldIndex.takeIf { it in names.indices } ?: 0
+                                previousNames.size <= 1 && oldName == "Downloaded" -> 0
+                                else -> names.indexOf(oldName).takeIf { it >= 0 } ?: 0
+                            }
+                            previousNames = names
+                            if (newIndex != oldIndex || names[newIndex] != oldName) {
+                                onSourceChange(newIndex)
+                                loadEpisodes(newIndex, true)
+                            }
+                            headerAdapter.notifyItemChanged(0)
+                        }
+                    }
                     loaded = true
                 } else {
                     reload()

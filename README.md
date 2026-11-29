@@ -44,13 +44,15 @@ Kiwami (極み) means "the pinnacle" in Japanese.
 ### Reading
 - **Continuous chapters** — in the scrolling layouts, reaching the end of a chapter opens the next one by itself; no overscroll pull needed (the pull still works).
 - **Next chapter predownloaded by default** — the auto downloader keeps one chapter ahead (adjustable per title in the download sheet, or off), and the reader opens downloaded chapters from storage instead of fetching them again.
-- **AI page enhancer** — **Options (☰) → AI enhance** on a manga's chapter list upscales and cleans pages with an on-device Real-ESRGAN anime model (up to 2x, max 1600 px wide): all downloaded chapters at once, or chosen chapters, downloading any that aren't stored yet first. It runs on the phone's GPU (Vulkan) where it can, in the background with a cancellable notification, resumes if interrupted, and replaces the downloaded pages; deleting the chapter removes them.
+- **AI page enhancer** — **Options (☰) → AI enhance** on a manga's chapter list upscales and cleans pages with an on-device Real-ESRGAN anime model (up to 2x, max 1600 px wide): all downloaded chapters at once, or chosen chapters, downloading any that aren't stored yet first. It runs on the phone's GPU (Vulkan) where it can, in the background with a cancellable notification and an in-app progress bar on the chapter list, resumes if interrupted, and replaces the downloaded pages; deleting the chapter removes them.
 - **Rate-limit aware page loading** — sources that answer "too many requests" no longer show a raw JSON error: reading reports the wait, and downloads queue per source and retry after the requested delay. An empty page list can no longer wipe an already-downloaded chapter.
 
 ### Extensions
 - **Current Keiyoushi / Mihon extensions work** — support for extensions built against extensions-lib 1.6 (now nearly all of Keiyoushi, e.g. Hiperdex and MangaDex): the suspend source API (`getSearchManga`, `getMangaUpdate`, …), `SManga`/`SChapter.memo`, OkHttp 5.3 with zstd, and kotlinx-serialization 1.9. An incompatible extension now shows a message instead of crashing the app.
 - **Mihon-style repositories** — add a repository by its protobuf index URL (e.g. `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb`) as well as the older `index.min.json` / `repo.json` forms.
 - **English first** — multi-language extensions start on their English source instead of the first one alphabetically (MangaDex used to open in Afrikaans).
+- **Sources ready sooner** — checking repositories for extension updates no longer holds up the source list at launch. Sources show up on the anime and manga pages as soon as they load, and the selected source is kept when the list changes.
+- **Review signers from the source picker** — the source dropdown on the anime and manga pages ends with **Review extension signers**, which opens the screen where you approve installed APK extensions before Kiwami runs them.
 
 ### Updates
 - **In-app updates** — Kiwami checks its GitHub releases on launch and offers to download and install the newer APK for your phone's CPU. You can also check manually under **Settings → About → Check for updates now**, or turn the launch check off there.
@@ -74,7 +76,8 @@ Low-resolution or JPEG-mangled manhwa can be cleaned up on the phone itself, no 
 2. Tap **AI enhance**, then either:
    - **All downloaded (N)** to enhance every downloaded chapter, or
    - **Choose chapters** to pick any chapters (✓ marks downloaded ones). Chapters that aren't downloaded yet are downloaded first and enhanced as soon as each download finishes.
-3. Read as usual once the notification says a chapter is done.
+3. Watch the **progress bar** that appears above the chapter list while pages are being refined. It shows the chapter being enhanced, the page it is on, which chapter of the batch it is, the overall percentage and the engine in use (Vulkan or CPU). Tap ✕ on it to cancel. The same progress is in the notification, so you can leave the page.
+4. Read as usual once a chapter is done.
 
 - **What it does:** runs the [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) `animevideov3` model (bundled, ~2.5 MB) to upscale pages up to 2x (at most 1600 px wide) and remove blur and compression blocks.
 - **Where the result goes:** enhanced pages **replace** the downloaded ones and stay until the chapter is deleted. Expect an enhanced chapter to take roughly 3–5x the storage.

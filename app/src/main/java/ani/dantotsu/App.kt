@@ -108,13 +108,13 @@ class App : MultiDexApplication() {
 
         CoroutineScope(Dispatchers.IO).launch {
             animeExtensionManager = Injekt.get()
-            animeExtensionManager.findAvailableExtensions()
+            launch { animeExtensionManager.findAvailableExtensions() }
             Logger.log("Anime Extensions: ${animeExtensionManager.installedExtensionsFlow.first()}")
             AnimeSources.init(animeExtensionManager.installedExtensionsFlow)
         }
         CoroutineScope(Dispatchers.IO).launch {
             mangaExtensionManager = Injekt.get()
-            mangaExtensionManager.findAvailableExtensions()
+            launch { mangaExtensionManager.findAvailableExtensions() }
             Logger.log("Manga Extensions: ${mangaExtensionManager.installedExtensionsFlow.first()}")
             MangaSources.init(mangaExtensionManager.installedExtensionsFlow)
         }

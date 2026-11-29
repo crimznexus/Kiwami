@@ -1,6 +1,7 @@
 package ani.dantotsu.media.anime
 
 import android.content.Intent
+import ani.dantotsu.settings.SettingsExtensionsActivity
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
@@ -120,7 +121,7 @@ class AnimeWatchAdapter(
             media.selected!!.sourceIndex.let { if (it >= watchSources.names.size) 0 else it }
         setLanguageList(media.selected!!.langIndex, source)
         if (watchSources.names.isNotEmpty() && source in 0 until watchSources.names.size) {
-            binding.mediaSource.setText(watchSources.names[source])
+            binding.mediaSource.setText(watchSources.names[source], false)
             watchSources[source].apply {
                 this.selectDub = media.selected!!.preferDub
                 binding.mediaSourceTitle.text = showUserText
@@ -129,15 +130,27 @@ class AnimeWatchAdapter(
             }
         }
 
+        val reviewSigners = fragment.getString(R.string.review_extension_signers)
         binding.mediaSource.setAdapter(
             ArrayAdapter(
                 fragment.requireContext(),
                 R.layout.item_dropdown,
-                watchSources.names
+                watchSources.names + reviewSigners
             )
         )
         binding.mediaSourceTitle.isSelected = true
-        binding.mediaSource.setOnItemClickListener { _, _, i, _ ->
+        binding.mediaSource.setOnItemClickListener { parent, _, position, _ ->
+            val name = parent.getItemAtPosition(position) as? String ?: return@setOnItemClickListener
+            if (name == reviewSigners) {
+                val context = fragment.requireContext()
+                context.startActivity(Intent(context, SettingsExtensionsActivity::class.java)
+                    .putExtra(SettingsExtensionsActivity.EXTRA_REVIEW_SIGNERS, true))
+                binding.mediaSource.setText(watchSources.names.getOrNull(source).orEmpty(), false)
+                return@setOnItemClickListener
+            }
+            val names = watchSources.names
+            val i = if (names.getOrNull(position) == name) position else names.indexOf(name)
+            if (i < 0) return@setOnItemClickListener
             fragment.onSourceChange(i).apply {
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
@@ -149,7 +162,7 @@ class AnimeWatchAdapter(
                 setLanguageList(0, i)
             }
             subscribeButton(false)
-            fragment.loadEpisodes(i, false)
+            fragment.loadEpisodes(i, true)
         }
 
         binding.mediaSourceLanguage.setOnItemClickListener { _, _, i, _ ->
@@ -497,7 +510,7 @@ class AnimeWatchAdapter(
                 binding.faqbutton.isGone = sourceFound
 
                 if (!sourceFound && PrefManager.getVal(PrefName.SearchSources) && autoSelect) {
-                    if (binding.mediaSource.adapter.count > media.selected!!.sourceIndex + 1) {
+                    if (watchSources.names.size > media.selected!!.sourceIndex + 1) {
                         val nextIndex = media.selected!!.sourceIndex + 1
                         binding.mediaSource.setText(
                             binding.mediaSource.adapter

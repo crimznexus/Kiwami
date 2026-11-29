@@ -25,6 +25,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.Serializable
@@ -54,6 +57,7 @@ class ChapterEnhanceService : Service() {
     private val cancelReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             queue.clear()
+            _progress.value = null
             worker?.cancel()
         }
     }
@@ -98,6 +102,7 @@ class ChapterEnhanceService : Service() {
         scope.cancel()
         enhancer?.close()
         current = null
+        resetBatch()
         unregisterReceiver(cancelReceiver)
         wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
@@ -108,6 +113,7 @@ class ChapterEnhanceService : Service() {
             while (true) {
                 val request = queue.poll() ?: break
                 current = request
+                publish(request, 0, 0, 0f, null)
                 try {
                     enhanceChapter(request)
                     notifyDone(getString(R.string.enhance_done, request.chapterName))
@@ -119,12 +125,16 @@ class ChapterEnhanceService : Service() {
                     notifyDone(getString(R.string.enhance_failed, request.chapterName))
                 } finally {
                     current = null
+                    batchDone++
                 }
             }
         } finally {
             withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) {
                 // A chapter queued while the loop was finishing would otherwise be stranded.
-                if (queue.isEmpty()) stopSelf() else worker = scope.launch { drainQueue() }
+                if (queue.isEmpty()) {
+                    resetBatch()
+                    stopSelf()
+                } else worker = scope.launch { drainQueue() }
             }
         }
     }
@@ -138,13 +148,32 @@ class ChapterEnhanceService : Service() {
         Logger.log("Enhancing ${request.chapterName} on ${enhancer.backend}")
         val job = coroutineContext
         var lastShown = -1f
+        var lastPublished = -1f
         chapter.enhance(dir, enhancer, onPage = { index, total, fraction ->
+            // The in-app bar is cheap to update; keep it to ~50 steps per page.
+            val overall = index + fraction
+            if (fraction == 0f || overall - lastPublished >= 0.02f) {
+                lastPublished = overall
+                publish(request, index, total, fraction, enhancer.backend)
+            }
             // Notification updates are rate limited by the system; send about ten per page.
             if (fraction == 0f || fraction - lastShown >= 0.1f) {
                 lastShown = fraction
                 showProgress(request, index, total, fraction, enhancer.backend)
             }
         }, checkCancelled = { job.ensureActive() })
+    }
+
+    private fun publish(request: Request, page: Int, pages: Int, fraction: Float, backend: String?) {
+        _progress.value = Progress(
+            request = request,
+            page = page,
+            pages = pages,
+            pageFraction = fraction,
+            backend = backend,
+            chapterIndex = batchDone,
+            chapterCount = maxOf(batchTotal, batchDone + 1),
+        )
     }
 
     private fun showProgress(request: Request, page: Int, pages: Int, fraction: Float, backend: String) {
@@ -180,6 +209,52 @@ class ChapterEnhanceService : Service() {
 
         private val queue = ConcurrentLinkedQueue<Request>()
 
+        /**
+         * Where the enhancer is right now, for the in-app progress bar on the chapter list;
+         * null while nothing is being enhanced.
+         *
+         * [chapterIndex] of [chapterCount] counts chapters of the current batch (everything
+         * queued since the service last went idle); [page] of [pages] is within the chapter,
+         * [pages] being 0 while the chapter is still being prepared.
+         */
+        data class Progress(
+            val request: Request,
+            val page: Int,
+            val pages: Int,
+            val pageFraction: Float,
+            val backend: String?,
+            val chapterIndex: Int,
+            val chapterCount: Int,
+        ) {
+            /** Progress through the current chapter, 0..1. */
+            val chapterFraction: Float
+                get() = if (pages <= 0) 0f else ((page + pageFraction) / pages).coerceIn(0f, 1f)
+
+            /** Progress through the whole batch, 0..1. */
+            val batchFraction: Float
+                get() = ((chapterIndex + chapterFraction) / chapterCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+        }
+
+        private val _progress = MutableStateFlow<Progress?>(null)
+        val progress: StateFlow<Progress?> = _progress.asStateFlow()
+
+        @Volatile
+        private var batchDone = 0
+
+        @Volatile
+        private var batchTotal = 0
+
+        private fun resetBatch() {
+            batchDone = 0
+            batchTotal = 0
+            _progress.value = null
+        }
+
+        /** Stop the current chapter and drop everything queued. */
+        fun cancel(context: Context) {
+            context.sendBroadcast(Intent(ACTION_CANCEL).setPackage(context.packageName))
+        }
+
         @Volatile
         private var current: Request? = null
 
@@ -206,6 +281,7 @@ class ChapterEnhanceService : Service() {
         fun enqueue(context: Context, request: Request) {
             if (isPending(request)) return
             queue.add(request)
+            batchTotal++
             ContextCompat.startForegroundService(
                 context, Intent(context, ChapterEnhanceService::class.java)
             )

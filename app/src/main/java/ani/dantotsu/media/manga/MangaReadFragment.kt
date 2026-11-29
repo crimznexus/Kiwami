@@ -24,7 +24,9 @@ import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -178,6 +180,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                 }
             }
         })
+        observeEnhanceProgress()
         model.scrolledToTop.observe(viewLifecycleOwner) {
             if (it) binding.mediaSourceRecycler.scrollToPosition(0)
         }
@@ -224,6 +227,30 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                             if (isDownload || offline) media.selected!!.sourceIndex =
                                 model.mangaReadSources!!.list.lastIndex
                             model.loadMangaChapters(media, media.selected!!.sourceIndex)
+                        }
+                        var previousNames = model.mangaReadSources!!.names
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            MangaSources.updates.collect {
+                                val names = model.mangaReadSources!!.names
+                                if (names == previousNames || names.isEmpty()) return@collect
+                                val selected = media.selected ?: return@collect
+                                val oldIndex = selected.sourceIndex
+                                val oldName = previousNames.getOrNull(oldIndex)
+                                val offline = isDownload || !isOnline(binding.root.context) ||
+                                    PrefManager.getVal<Boolean>(PrefName.OfflineMode)
+                                val newIndex = when {
+                                    offline -> names.lastIndex
+                                    oldName == null -> oldIndex.takeIf { it in names.indices } ?: 0
+                                    previousNames.size <= 1 && oldName == "Downloaded" -> 0
+                                    else -> names.indexOf(oldName).takeIf { it >= 0 } ?: 0
+                                }
+                                previousNames = names
+                                if (newIndex != oldIndex || names[newIndex] != oldName) {
+                                    onSourceChange(newIndex)
+                                    loadChapters(newIndex, true)
+                                }
+                                headerAdapter.notifyItemChanged(0)
+                            }
                         }
                         loaded = true
                     } else {
@@ -685,6 +712,47 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
             }
             setNegButton(R.string.cancel)
             show()
+        }
+    }
+
+    /**
+     * Shows the AI enhancer's progress on this title's chapter list: the chapter being
+     * refined, the page within it and, for a batch, which chapter of how many.
+     */
+    private fun observeEnhanceProgress() {
+        binding.enhanceProgressCard.translationY = -navBarHeight.toFloat()
+        binding.enhanceProgressCancel.setOnClickListener {
+            ChapterEnhanceService.cancel(requireContext())
+            binding.enhanceProgressCard.isVisible = false
+            snackString(getString(R.string.enhance_cancelled))
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ChapterEnhanceService.progress.collect { p ->
+                    val forThisTitle = p != null && this@MangaReadFragment::media.isInitialized &&
+                            (p.request.mediaName == media.mainName() || media.compareName(p.request.titleName))
+                    binding.enhanceProgressCard.isVisible = forThisTitle
+                    if (p == null || !forThisTitle) return@collect
+
+                    binding.enhanceProgressTitle.text =
+                        getString(R.string.enhance_bar_title, p.request.chapterName)
+                    val batch = p.chapterCount > 1
+                    val fraction = if (batch) p.batchFraction else p.chapterFraction
+                    val preparing = p.pages <= 0
+                    binding.enhanceProgressBar.isIndeterminate = preparing && !batch
+                    if (!binding.enhanceProgressBar.isIndeterminate) {
+                        binding.enhanceProgressBar.setProgressCompat((fraction * 1000).toInt(), true)
+                    }
+                    binding.enhanceProgressPercent.text =
+                        getString(R.string.enhance_bar_percent, (fraction * 100).toInt())
+                    binding.enhanceProgressDetail.text = listOfNotNull(
+                        if (preparing) getString(R.string.enhance_bar_preparing)
+                        else getString(R.string.enhance_bar_page, p.page + 1, p.pages),
+                        if (batch) getString(R.string.enhance_bar_chapters, p.chapterIndex + 1, p.chapterCount) else null,
+                        p.backend,
+                    ).joinToString(" · ")
+                }
+            }
         }
     }
 

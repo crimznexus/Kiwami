@@ -88,7 +88,7 @@ class SettingsAboutActivity : AppCompatActivity() {
                         switch = { isChecked, _ ->
                             PrefManager.setVal(PrefName.SharedUserID, isChecked)
                         },
-                        isVisible = !BuildConfig.FLAVOR.contains("fdroid")
+                        isVisible = false // Crash reports went with Firebase; nothing to share the username with.
                     ),
                     Settings(
                         type = 2,

@@ -83,7 +83,7 @@ internal class ExtensionGithubApi {
 
             repos.forEach {
                 try {
-                    val repoExtensions = fetchStoreExtensions(it)?.toAnimeStoreExtensions(it)
+                    val repoExtensions = storeExtensionsOrNull(it)?.toAnimeStoreExtensions(it)
                         ?: fetchLegacyExtensions(it).toAnimeExtensions(it)
 
                     val uniqueExtensions = repoExtensions.filter { ext ->
@@ -161,7 +161,7 @@ internal class ExtensionGithubApi {
 
             repos.forEach {
                 try {
-                    val repoExtensions = fetchStoreExtensions(it)?.toMangaStoreExtensions(it)
+                    val repoExtensions = storeExtensionsOrNull(it)?.toMangaStoreExtensions(it)
                         ?: fetchLegacyExtensions(it).toMangaExtensions(it)
 
                     val uniqueExtensions = repoExtensions.filter { ext ->
@@ -356,6 +356,21 @@ internal class ExtensionGithubApi {
 
         return with(json) { response.parseAs<List<ExtensionJsonObject>>() }
     }
+
+    /**
+     * [fetchStoreExtensions], but a store index this app cannot decode (Aniyomi forks publish an
+     * `index.pb` whose layout differs from Mihon's) gives null, so the caller falls back to the
+     * repo's `index.min.json` instead of losing the whole repo.
+     */
+    private suspend fun storeExtensionsOrNull(repo: String): List<NetworkExtensionStore.Extension>? =
+        try {
+            fetchStoreExtensions(repo)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Logger.log("Store index of $repo unreadable, using index.min.json: ${e.message}")
+            null
+        }
 
     /**
      * Returns the extensions of a repo that publishes Mihon's store index (`index.pb`), or null

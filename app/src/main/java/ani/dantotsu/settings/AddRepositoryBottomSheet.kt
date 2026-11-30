@@ -8,6 +8,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.R
@@ -18,6 +19,8 @@ import ani.dantotsu.media.MediaType
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.toast
+import com.google.android.material.chip.Chip
 import ani.dantotsu.util.customAlertDialog
 import com.xwray.groupie.GroupieAdapter
 import com.xwray.groupie.viewbinding.BindableItem
@@ -91,6 +94,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
             false
         )
         adapter.addAll(repositories.map { RepoItem(it, mediaType, ::onRepositoryRemoved) })
+        showSuggestions()
 
         binding.repositoryInput.hint = when (mediaType) {
             MediaType.ANIME -> getString(R.string.anime_add_repository)
@@ -131,8 +135,36 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    /** One chip per well-known repository of this type that is not added yet. */
+    private fun showSuggestions() {
+        val missing = ExtensionRepos.missingSuggestions(mediaType, repositories)
+        binding.suggestedRepositoriesText.isVisible = missing.isNotEmpty()
+        binding.suggestedRepositoriesGroup.isVisible = missing.isNotEmpty()
+        binding.suggestedRepositoriesGroup.removeAllViews()
+        missing.forEach { suggestion ->
+            binding.suggestedRepositoriesGroup.addView(Chip(requireContext()).apply {
+                text = getString(R.string.suggested_repository_chip, suggestion.name, suggestion.description)
+                setChipIconResource(R.drawable.ic_add)
+                isChipIconVisible = true
+                setOnClickListener {
+                    addRepoWarning(requireContext()) {
+                        onRepositoryAdded?.invoke(suggestion.url, mediaType)
+                        repositories.add(suggestion.url)
+                        adapter.update(repositories.map { RepoItem(it, mediaType, ::onRepositoryRemoved) })
+                        showSuggestions()
+                        toast(getString(R.string.repository_added, suggestion.name))
+                    }
+                }
+            })
+        }
+    }
+
     private fun acceptUrl(url: String) {
         val finalUrl = getRepoUrl(url)
+        if (ExtensionRepos.contains(repositories, finalUrl)) {
+            binding.repositoryInput.error = getString(R.string.repository_already_added)
+            return
+        }
         context?.let { context ->
             addRepoWarning(context) {
                 onRepositoryAdded?.invoke(finalUrl, mediaType)
@@ -187,6 +219,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
         onRepositoryRemoved?.invoke(url, mediaType)
         repositories.remove(url)
         adapter.update(repositories.map { RepoItem(it, mediaType, ::onRepositoryRemoved) })
+        if (_binding != null) showSuggestions()
     }
 
     override fun onDestroyView() {
@@ -207,16 +240,11 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
         }
 
         fun addRepo(input: String, mediaType: MediaType) {
-            val validLink = if (input.contains("github.com") && input.contains("blob")) {
-                input.replace("github.com", "raw.githubusercontent.com")
-                    .replace("/blob/", "/")
-            } else input
-
             when (mediaType) {
                 MediaType.ANIME -> {
-                    val anime =
-                        PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos)
-                            .plus(validLink)
+                    val anime = ExtensionRepos.merge(
+                        PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos), input
+                    )
                     PrefManager.setVal(PrefName.AnimeExtensionRepos, anime)
                     CoroutineScope(Dispatchers.IO).launch {
                         Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
@@ -224,9 +252,9 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
                 }
 
                 MediaType.MANGA -> {
-                    val manga =
-                        PrefManager.getVal<Set<String>>(PrefName.MangaExtensionRepos)
-                            .plus(validLink)
+                    val manga = ExtensionRepos.merge(
+                        PrefManager.getVal<Set<String>>(PrefName.MangaExtensionRepos), input
+                    )
                     PrefManager.setVal(PrefName.MangaExtensionRepos, manga)
                     CoroutineScope(Dispatchers.IO).launch {
                         Injekt.get<MangaExtensionManager>().findAvailableExtensions()
@@ -234,9 +262,9 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
                 }
 
                 MediaType.NOVEL -> {
-                    val novel =
-                        PrefManager.getVal<Set<String>>(PrefName.NovelExtensionRepos)
-                            .plus(validLink)
+                    val novel = ExtensionRepos.merge(
+                        PrefManager.getVal<Set<String>>(PrefName.NovelExtensionRepos), input
+                    )
                     PrefManager.setVal(PrefName.NovelExtensionRepos, novel)
                     CoroutineScope(Dispatchers.IO).launch {
                         Injekt.get<NovelExtensionManager>().findAvailableExtensions()

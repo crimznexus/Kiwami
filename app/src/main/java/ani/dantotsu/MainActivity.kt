@@ -622,10 +622,12 @@ class MainActivity : AppCompatActivity() {
                     else -> throw Exception("Invalid scheme")
                 }
                 val savedRepos: Set<String> = PrefManager.getVal(prefName)
-                val newRepos = savedRepos.toMutableSet()
+                if (ani.dantotsu.settings.ExtensionRepos.contains(savedRepos, url)) {
+                    toast(getString(R.string.repository_already_added))
+                    return
+                }
                 AddRepositoryBottomSheet.addRepoWarning(this) {
-                    newRepos.add(url)
-                    PrefManager.setVal(prefName, newRepos)
+                    PrefManager.setVal(prefName, ani.dantotsu.settings.ExtensionRepos.merge(savedRepos, url))
                     toast("$name Extension Repo added")
                 }
 

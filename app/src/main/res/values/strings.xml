@@ -1176,4 +1176,13 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="extension_signer_approval_failed">The installed extension changed or its approval could not be saved.</string>
     <string name="extension_installed_review_signer">%1$s installed. Review its signer in Settings → Extensions to enable it.</string>
     <string name="update_check_failed">Could not check for updates. Try again later.</string>
+    <!-- Extension repository suggestions -->
+    <string name="suggested_repositories">Suggested — tap to add</string>
+    <string name="suggested_repository_chip">%1$s · %2$s</string>
+    <string name="repository_added">%1$s repository added</string>
+    <string name="repository_already_added">This repository is already added</string>
+    <!-- In-app updater -->
+    <string name="update_download_failed">Could not download the update</string>
+    <string name="update_ready_title">Kiwami %1$s downloaded</string>
+    <string name="update_ready_text">Tap to install the update</string>
 </resources>

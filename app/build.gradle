@@ -22,8 +22,8 @@ android {
         // GeneratedSerializer.typeParametersSerializers().
         minSdk 24
         targetSdk 35
-        versionName "1.0.10"
-        versionCode 100000018
+        versionName "1.0.11"
+        versionCode 100000019
         signingConfig signingConfigs.debug
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -265,7 +265,8 @@ dependencies {
 //  Page enhancer: runs the bundled Real-ESRGAN model (assets/enhance) on downloaded chapters
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.29.0'
 
-//  Instrumented tests (./gradlew connectedFdroidAlphaAndroidTest)
+//  Tests: ./gradlew testAlphaUnitTest (JVM), connectedAlphaAndroidTest (device)
+    testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 

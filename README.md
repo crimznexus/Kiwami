@@ -49,13 +49,14 @@ Kiwami (極み) means "the pinnacle" in Japanese.
 
 ### Extensions
 - **Current Keiyoushi / Mihon extensions work** — support for extensions built against extensions-lib 1.6 (now nearly all of Keiyoushi, e.g. Hiperdex and MangaDex): the suspend source API (`getSearchManga`, `getMangaUpdate`, …), `SManga`/`SChapter.memo`, OkHttp 5.3 with zstd, and kotlinx-serialization 1.9. An incompatible extension now shows a message instead of crashing the app.
-- **Mihon-style repositories** — add a repository by its protobuf index URL (e.g. `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb`) as well as the older `index.min.json` / `repo.json` forms.
+- **Suggested repositories** — the Add repository sheet offers one-tap suggestions: **Keiyoushi** for manga and **Yuzono** for anime. Any other repository can still be typed in by hand. A repository can't be added twice, even when written differently (`index.pb` vs `index.min.json`, `github.com/…/blob/…` vs raw links, `user/repo` shorthand).
+- **Mihon-style repositories** — add a repository by its protobuf index URL (e.g. `https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb`) as well as the older `index.min.json` / `repo.json` forms. If a repo's store index can't be read (some Aniyomi forks use a different layout), Kiwami falls back to its `index.min.json` instead of showing nothing.
 - **English first** — multi-language extensions start on their English source instead of the first one alphabetically (MangaDex used to open in Afrikaans).
 - **Sources ready sooner** — checking repositories for extension updates no longer holds up the source list at launch. Sources show up on the anime and manga pages as soon as they load, and the selected source is kept when the list changes.
 - **Review signers from the source picker** — the source dropdown on the anime and manga pages ends with **Review extension signers**, which opens the screen where you approve installed APK extensions before Kiwami runs them.
 
 ### Updates
-- **In-app updates** — Kiwami checks its GitHub releases on launch and offers to download and install the newer APK for your phone's CPU. You can also check manually under **Settings → About → Check for updates now**, or turn the launch check off there.
+- **In-app updates** — Kiwami checks its GitHub releases on launch and offers to download and install the newer APK for your phone's CPU. You can also check manually under **Settings → About → Check for updates now**, or turn the launch check off there. The check always asks GitHub directly (no cached answer), the download needs no storage permission, and the APK goes straight to the system installer. If Kiwami is in the background when the download finishes, a **Tap to install** notification is waiting.
 
 ### Interface
 - **New identity** — a crimson hanko seal of 極 as the adaptive launcher icon, with a monochrome layer for Android 13+ themed icons and a matching TV banner.

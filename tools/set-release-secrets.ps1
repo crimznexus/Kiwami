@@ -50,5 +50,5 @@ foreach ($name in $secrets.Keys) {
 }
 
 Write-Host ''
-Write-Host 'Done. KIWAMI_RELEASE_CERT_SHA256 must also be set (the release certificate''s SHA-256).'
+Write-Host 'Done. The KIWAMI_RELEASE_CERT_SHA256 Actions *variable* (not secret) must also hold the certificate''s SHA-256.'
 gh secret list

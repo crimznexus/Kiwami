@@ -165,7 +165,7 @@ To let GitHub Actions sign and publish releases when a `v*` tag is pushed, uploa
 pwsh tools/set-release-secrets.ps1
 ```
 
-`KIWAMI_RELEASE_CERT_SHA256` (the certificate's SHA-256, which isn't secret) has to be set as well; the workflow refuses to publish APKs signed with any other key.
+The certificate's SHA-256 goes in the `KIWAMI_RELEASE_CERT_SHA256` Actions **variable** (not a secret, it isn't sensitive): `gh variable set KIWAMI_RELEASE_CERT_SHA256 --body <sha256>`; the workflow refuses to publish APKs signed with any other key.
 
 ### Tests
 

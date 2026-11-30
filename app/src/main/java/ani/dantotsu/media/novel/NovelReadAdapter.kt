@@ -1,4 +1,5 @@
 package ani.dantotsu.media.novel
+import ani.dantotsu.offline.OfflineMode
 import ani.dantotsu.media.manga.MangaChapter
 
 import android.content.Intent
@@ -101,7 +102,7 @@ class NovelReadAdapter(
                 null
             )
         }
-        val offline = !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
+        val offline = OfflineMode.isOffline(binding.root.context)
         //for removing saved progress
         binding.sourceTitle.setOnLongClickListener {
             fragment.requireContext().customAlertDialog().apply {

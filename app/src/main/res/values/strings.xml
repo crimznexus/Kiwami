@@ -820,8 +820,6 @@
     <string name="use_oled_theme">Use OLED Theme</string>
     <string name="scanlators">Scanlators</string>
     <string name="exporting_requires_encryption">Exporting credentials requires a password for encryption.</string>
-    <string name="manga_queue">Manga Queue (WIP)</string>
-    <string name="anime_queue">Anime Queue (WIP)</string>
     <string name="no_offline_manga_found">No offline manga found</string>
     <string name="sort">Sort</string>
     <string name="download">Download</string>
@@ -1185,4 +1183,16 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="update_download_failed">Could not download the update</string>
     <string name="update_ready_title">Kiwami %1$s downloaded</string>
     <string name="update_ready_text">Tap to install the update</string>
+    <!-- Offline mode -->
+    <string name="offline_mode_on">Offline mode is on</string>
+    <string name="offline_mode_on_message">Kiwami stays in your downloads and doesn\'t use the internet until you go online.</string>
+    <string name="offline_connection_back">You\'re back online</string>
+    <string name="offline_message">You can still watch and read everything you downloaded.</string>
+    <string name="offline_retry">Retry</string>
+    <string name="offline_go_online">Go online</string>
+    <string name="offline_still_no_connection">Still no internet connection</string>
+    <string name="offline_downloaded_anime">Downloaded anime (%1$d)</string>
+    <string name="offline_downloaded_manga">Downloaded manga &amp; novels (%1$d)</string>
+    <string name="offline_lost_connection">You\'re offline</string>
+    <string name="offline_open_downloads">Downloads</string>
 </resources>

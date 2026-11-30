@@ -1,5 +1,6 @@
 package ani.dantotsu.media.anime
 
+import ani.dantotsu.offline.OfflineMode
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -199,7 +200,7 @@ class AnimeWatchFragment : Fragment() {
                     model.watchSources = if (media.isAdult) HAnimeSources else AnimeSources
 
                     val offlineMode = isDownload ||
-                        !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
+                        OfflineMode.isOffline(binding.root.context)
                     if (offlineMode) {
                         media.selected!!.sourceIndex = model.watchSources!!.list.lastIndex
                     }
@@ -236,8 +237,7 @@ class AnimeWatchFragment : Fragment() {
                             val selected = media.selected ?: return@collect
                             val oldIndex = selected.sourceIndex
                             val oldName = previousNames.getOrNull(oldIndex)
-                            val offline = isDownload || !isOnline(binding.root.context) ||
-                                PrefManager.getVal<Boolean>(PrefName.OfflineMode)
+                            val offline = isDownload || OfflineMode.isOffline(binding.root.context)
                             val newIndex = when {
                                 offline -> names.lastIndex
                                 oldName == null -> oldIndex.takeIf { it in names.indices } ?: 0

@@ -46,6 +46,7 @@ import ani.dantotsu.home.HomeFragment
 import ani.dantotsu.home.LoginFragment
 import ani.dantotsu.home.MangaFragment
 import ani.dantotsu.home.NoInternet
+import ani.dantotsu.offline.OfflineMode
 import ani.dantotsu.media.MediaDetailsActivity
 import ani.dantotsu.notifications.TaskScheduler
 import ani.dantotsu.others.CustomBottomDialog
@@ -491,15 +492,27 @@ class MainActivity : AppCompatActivity() {
                 startActivity(notificationIntent)
             }
         }
-        val offlineMode: Boolean = PrefManager.getVal(PrefName.OfflineMode)
-        if (!isOnline(this)) {
-            snackString(this@MainActivity.getString(R.string.no_internet_connection))
-            startActivity(Intent(this, NoInternet::class.java))
+        if (OfflineMode.isOffline(this)) {
+            // No connection, or Offline mode is on: go straight to the downloads.
+            OfflineMode.enter(this, forced = OfflineMode.isForced)
+            return
         } else {
-            if (offlineMode) {
-                snackString(this@MainActivity.getString(R.string.no_internet_connection))
-                startActivity(Intent(this, NoInternet::class.java))
-            } else {
+            // Losing the connection later offers the downloads instead of leaving empty pages.
+            var offlineNotice: com.google.android.material.snackbar.Snackbar? = null
+            OfflineMode.observeConnection(this, this) { online ->
+                offlineNotice?.dismiss()
+                offlineNotice = null
+                if (!online) {
+                    offlineNotice = com.google.android.material.snackbar.Snackbar.make(
+                        findViewById(android.R.id.content),
+                        R.string.offline_lost_connection,
+                        com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE
+                    ).setAction(R.string.offline_open_downloads) {
+                        OfflineMode.enter(this@MainActivity, forced = false)
+                    }.also { it.show() }
+                }
+            }
+            run {
                 val model: AnilistHomeViewModel by viewModels()
 
                 //Load Data

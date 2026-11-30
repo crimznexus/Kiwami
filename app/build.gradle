@@ -22,8 +22,8 @@ android {
         // GeneratedSerializer.typeParametersSerializers().
         minSdk 24
         targetSdk 35
-        versionName "1.0.12"
-        versionCode 100000020
+        versionName "1.0.13"
+        versionCode 100000021
         signingConfig signingConfigs.debug
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 

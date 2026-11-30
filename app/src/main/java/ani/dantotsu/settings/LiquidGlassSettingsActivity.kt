@@ -343,9 +343,12 @@ fun LiquidGlassSettingsScreen(
                 icon = R.drawable.ic_download_24,
                 title = "Offline Mode",
                 checked = isOfflineMode,
-                onCheckedChange = { 
+                onCheckedChange = {
                     isOfflineMode = it
-                    PrefManager.setVal(PrefName.OfflineMode, it)
+                    // Switch screens now: offline shows the downloads, online the full app.
+                    (context as? android.app.Activity)?.let { activity ->
+                        ani.dantotsu.offline.OfflineMode.setForced(activity, it)
+                    } ?: PrefManager.setVal(PrefName.OfflineMode, it)
                 },
                 contentColor = contentColor,
                 accentColor = accentColor

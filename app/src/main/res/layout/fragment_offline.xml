@@ -1,71 +1,86 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Home tab of the offline screen: why Kiwami is offline, what is downloaded, and the way back online. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <FrameLayout
+    <LinearLayout
         android:id="@+id/refreshContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingStart="32dp"
+        android:paddingEnd="32dp"
+        android:paddingBottom="96dp">
 
-        <com.google.android.material.tabs.TabLayout
-            android:id="@+id/tabLayout"
+        <ImageView
+            android:id="@+id/offlineIcon"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/ic_download_24"
+            app:tint="?attr/colorPrimary" />
+
+        <TextView
+            android:id="@+id/offlineTitle"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            app:tabContentStart="32dp"
-            app:tabGravity="fill"
-            app:tabPaddingEnd="16dp"
-            app:tabPaddingStart="16dp"
-            app:tabTextAppearance="@style/NavBarText">
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="@font/poppins_bold"
+            android:textAlignment="center"
+            android:textColor="?attr/colorOnBackground"
+            android:textSize="22sp"
+            tools:text="No internet connection" />
 
-            <com.google.android.material.tabs.TabItem
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/anime_queue" />
-
-            <com.google.android.material.tabs.TabItem
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/manga_queue" />
-        </com.google.android.material.tabs.TabLayout>
-
-        <LinearLayout
+        <TextView
+            android:id="@+id/offlineMessage"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical">
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="@font/poppins"
+            android:textAlignment="center"
+            android:textColor="?attr/colorOnBackground"
+            android:alpha="0.7"
+            android:textSize="14sp"
+            tools:text="You can still watch and read everything you downloaded." />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/offlineAnimeButton"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="32dp"
+            android:fontFamily="@font/poppins_bold"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/ic_round_movie_filter_24"
+            tools:text="Downloaded anime (2)" />
 
-            <TextView
-                android:id="@+id/noInternetSad"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/poppins_thin"
-                android:text="@string/sad"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="64sp"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/offlineMangaButton"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="12dp"
+            android:fontFamily="@font/poppins_bold"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/ic_round_import_contacts_24"
+            tools:text="Downloaded manga &amp; novels (5)" />
 
-            <TextView
-                android:id="@+id/no_internet"
-                android:layout_width="200dp"
-                android:layout_height="wrap_content"
-                android:text="@string/no_internet"
-                android:textAlignment="center"
-                android:textColor="?attr/colorOnBackground"/>
-        </LinearLayout>
-
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/refreshButton"
             android:layout_width="wrap_content"
             android:layout_height="64dp"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_margin="128dp"
+            android:layout_marginTop="32dp"
             android:fontFamily="@font/poppins_bold"
             android:maxLines="1"
-            android:text="@string/refresh"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
             app:cornerRadius="16dp"
-            app:icon="@drawable/ic_round_refresh_24" />
-    </FrameLayout>
+            app:icon="@drawable/ic_round_refresh_24"
+            tools:text="Retry" />
+    </LinearLayout>
 
 </FrameLayout>

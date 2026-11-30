@@ -1,4 +1,5 @@
 package ani.dantotsu.media.novel
+import ani.dantotsu.offline.OfflineMode
 import ani.dantotsu.media.manga.MangaChapter
 
 import android.Manifest
@@ -205,7 +206,7 @@ open class NovelReadFragment : Fragment(), ScanlatorSelectionListener {
 
                         lifecycleScope.launch(Dispatchers.IO) {
                             val offline =
-                                !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
+                                OfflineMode.isOffline(binding.root.context)
                             if (offline) media.selected!!.sourceIndex =
                                 model.novelSources!!.list.lastIndex
                             model.loadNovelChapters(media, media.selected!!.sourceIndex)

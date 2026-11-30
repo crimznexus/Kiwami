@@ -1,5 +1,6 @@
 package ani.dantotsu.media.anime
 
+import ani.dantotsu.offline.OfflineMode
 import android.content.Intent
 import ani.dantotsu.settings.SettingsExtensionsActivity
 import android.net.Uri
@@ -109,7 +110,7 @@ class AnimeWatchAdapter(
                 null
             )
         }
-        val offline = !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
+        val offline = OfflineMode.isOffline(binding.root.context)
 
         binding.mediaSourceNameContainer.isGone = offline
         binding.mediaSourceSettings.isGone = offline

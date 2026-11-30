@@ -11,6 +11,7 @@ import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnAttach
+import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -65,6 +66,19 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 
 class NoInternet : AppCompatActivity() {
     private lateinit var binding: ActivityNoInternetBinding
+
+    /** The visible tab (0 anime, 1 home, 2 manga), observable by the Liquid Glass pager. */
+    private val currentTab = mutableIntStateOf(1)
+
+    /** Switches to tab [index] (0 anime downloads, 1 home, 2 manga downloads). */
+    fun showTab(index: Int) {
+        selectedOption = index
+        currentTab.intValue = index
+        if (binding.viewpager.isVisible) {
+            binding.includedNavbar.navbar.selectTabAt(index)
+            binding.viewpager.setCurrentItem(index, false)
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -103,6 +117,7 @@ class NoInternet : AppCompatActivity() {
         val mangaEnabled = TvUtils.supportsManga(this)
         val pageCount = if (mangaEnabled) 3 else 2
         if (selectedOption >= pageCount) selectedOption = 1
+        currentTab.intValue = selectedOption
 
         if (isLiquidGlassTheme) {
             // Use Compose HorizontalPager for Liquid Glass theme
@@ -118,10 +133,10 @@ class NoInternet : AppCompatActivity() {
                 val coroutineScope = rememberCoroutineScope()
                 val backdrop = rememberLayerBackdrop()
 
-                // Sync pager to selectedOption changes ONLY
-                LaunchedEffect(selectedOption) {
-                    if (pagerState.currentPage != selectedOption) {
-                        pagerState.scrollToPage(selectedOption)
+                // Follow tab changes, including the ones the Home tab's buttons make.
+                LaunchedEffect(currentTab.intValue) {
+                    if (pagerState.currentPage != currentTab.intValue) {
+                        pagerState.scrollToPage(currentTab.intValue)
                     }
                 }
                 
@@ -143,11 +158,8 @@ class NoInternet : AppCompatActivity() {
                     
                     val navInset = with(LocalDensity.current) { navBarHeight.toDp() }
                     LiquidBottomTabs(
-                        selectedTabIndex = { selectedOption },
-                        onTabSelected = { index ->
-                            selectedOption = index
-                            coroutineScope.launch { pagerState.scrollToPage(index) }
-                        },
+                        selectedTabIndex = { currentTab.intValue },
+                        onTabSelected = { index -> showTab(index) },
                         backdrop = backdrop,
                         tabsCount = pageCount,
                         modifier = Modifier
@@ -159,10 +171,7 @@ class NoInternet : AppCompatActivity() {
                             )
                             .padding(LiquidBottomBarMetrics.AnimationPadding)
                     ) {
-                        LiquidBottomTab(onClick = {
-                            selectedOption = 0
-                            coroutineScope.launch { pagerState.scrollToPage(0) }
-                        }) {
+                        LiquidBottomTab(onClick = { showTab(0) }) {
                             Icon(
                                 painterResource(R.drawable.ic_round_movie_filter_24),
                                 contentDescription = stringResource(R.string.anime),
@@ -170,10 +179,7 @@ class NoInternet : AppCompatActivity() {
                             )
                         }
 
-                        LiquidBottomTab(onClick = {
-                            selectedOption = 1
-                            coroutineScope.launch { pagerState.scrollToPage(1) }
-                        }) {
+                        LiquidBottomTab(onClick = { showTab(1) }) {
                             Icon(
                                 painterResource(R.drawable.ic_round_home_24),
                                 contentDescription = stringResource(R.string.home),
@@ -182,10 +188,7 @@ class NoInternet : AppCompatActivity() {
                         }
 
                         if (mangaEnabled) {
-                            LiquidBottomTab(onClick = {
-                                selectedOption = 2
-                                coroutineScope.launch { pagerState.scrollToPage(2) }
-                            }) {
+                            LiquidBottomTab(onClick = { showTab(2) }) {
                                 Icon(
                                     painterResource(R.drawable.ic_round_import_contacts_24),
                                     contentDescription = stringResource(R.string.manga),
@@ -225,6 +228,7 @@ class NoInternet : AppCompatActivity() {
                     newTab: LiquidGlassBottomBar.Tab
                 ) {
                     selectedOption = newIndex
+                    currentTab.intValue = newIndex
                     mainViewPager.setCurrentItem(newIndex, false)
                 }
             })

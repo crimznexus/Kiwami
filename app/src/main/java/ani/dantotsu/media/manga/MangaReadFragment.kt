@@ -1,5 +1,6 @@
 package ani.dantotsu.media.manga
 
+import ani.dantotsu.offline.OfflineMode
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
@@ -223,7 +224,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
 
                         lifecycleScope.launch(Dispatchers.IO) {
                             val offline =
-                                !isOnline(binding.root.context) || PrefManager.getVal(PrefName.OfflineMode)
+                                OfflineMode.isOffline(binding.root.context)
                             if (isDownload || offline) media.selected!!.sourceIndex =
                                 model.mangaReadSources!!.list.lastIndex
                             model.loadMangaChapters(media, media.selected!!.sourceIndex)
@@ -236,8 +237,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                                 val selected = media.selected ?: return@collect
                                 val oldIndex = selected.sourceIndex
                                 val oldName = previousNames.getOrNull(oldIndex)
-                                val offline = isDownload || !isOnline(binding.root.context) ||
-                                    PrefManager.getVal<Boolean>(PrefName.OfflineMode)
+                                val offline = isDownload || OfflineMode.isOffline(binding.root.context)
                                 val newIndex = when {
                                     offline -> names.lastIndex
                                     oldName == null -> oldIndex.takeIf { it in names.indices } ?: 0

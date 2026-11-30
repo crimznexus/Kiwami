@@ -156,58 +156,13 @@ class SettingsDialogFragment : BottomSheetDialogFragment() {
             dismiss()
         }
         binding.settingsDownloads.isChecked = PrefManager.getVal(PrefName.OfflineMode)
-        binding.settingsDownloads.setOnCheckedChangeListener { _, isChecked ->
-            Timer().schedule(300) {
-                when (pageType) {
-                    PageType.MANGA -> {
-                        val intent = Intent(activity, NoInternet::class.java)
-                        intent.putExtra(
-                            "FRAGMENT_CLASS_NAME",
-                            OfflineMangaFragment::class.java.name
-                        )
-                        startActivity(intent)
-                    }
-
-                    PageType.ANIME -> {
-                        val intent = Intent(activity, NoInternet::class.java)
-                        intent.putExtra(
-                            "FRAGMENT_CLASS_NAME",
-                            OfflineAnimeFragment::class.java.name
-                        )
-                        startActivity(intent)
-                    }
-
-                    PageType.HOME -> {
-                        val intent = Intent(activity, NoInternet::class.java)
-                        intent.putExtra("FRAGMENT_CLASS_NAME", OfflineFragment::class.java.name)
-                        startActivity(intent)
-                    }
-
-                    PageType.OfflineMANGA -> {
-                        val intent = Intent(activity, MainActivity::class.java)
-                        intent.putExtra("FRAGMENT_CLASS_NAME", MangaFragment::class.java.name)
-                        startActivity(intent)
-                    }
-
-                    PageType.OfflineHOME -> {
-                        val intent = Intent(activity, MainActivity::class.java)
-                        intent.putExtra(
-                            "FRAGMENT_CLASS_NAME",
-                            if (Anilist.token != null) HomeFragment::class.java.name else LoginFragment::class.java.name
-                        )
-                        startActivity(intent)
-                    }
-
-                    PageType.OfflineANIME -> {
-                        val intent = Intent(activity, MainActivity::class.java)
-                        intent.putExtra("FRAGMENT_CLASS_NAME", AnimeFragment::class.java.name)
-                        startActivity(intent)
-                    }
-                }
-
+        binding.settingsDownloads.setOnCheckedChangeListener { view, isChecked ->
+            // Let the switch animate, then go to the downloads (on) or back to the app (off).
+            view.postDelayed({
+                val activity = activity ?: return@postDelayed
                 dismiss()
-                PrefManager.setVal(PrefName.OfflineMode, isChecked)
-            }
+                ani.dantotsu.offline.OfflineMode.setForced(activity, isChecked)
+            }, 300)
         }
     }
 

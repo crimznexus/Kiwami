@@ -56,6 +56,10 @@ Kiwami (極み) means "the pinnacle" in Japanese.
 - **Sources ready sooner** — checking repositories for extension updates no longer holds up the source list at launch. Sources show up on the anime and manga pages as soon as they load, and the selected source is kept when the list changes.
 - **Review signers from the source picker** — the source dropdown on the anime and manga pages ends with **Review extension signers**, which opens the screen where you approve installed APK extensions before Kiwami runs them.
 
+### Offline
+- **Offline mode that works** — switching **Offline Mode** on in any settings panel opens your downloads right away, and switching it off (or **Go online**) brings the full app back. Without a connection Kiwami starts in the downloads. If the connection drops while you browse, a **You're offline → Downloads** notice appears.
+- **Offline home** — shows whether you're offline by choice or without a connection, how many anime and manga/novels you've downloaded (tap to open them), and **Retry** / **Go online**. It notices the connection coming back on its own.
+
 ### Updates
 - **In-app updates** — Kiwami checks its GitHub releases on launch and offers to download and install the newer APK for your phone's CPU. You can also check manually under **Settings → About → Check for updates now**, or turn the launch check off there. The check always asks GitHub directly (no cached answer), the download needs no storage permission, and the APK goes straight to the system installer. If Kiwami is in the background when the download finishes, a **Tap to install** notification is waiting.
 

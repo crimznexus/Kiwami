@@ -233,14 +233,20 @@ jobs:
           PYTHON
           unset KIWAMI_RELEASE_KEYSTORE_BASE64 KIWAMI_RELEASE_STORE_PASSWORD KIWAMI_RELEASE_KEY_ALIAS KIWAMI_RELEASE_KEY_PASSWORD
           ./gradlew assembleRelease
+          # Which certificate Gradle signed with (public SHA digests only; the alias is masked).
+          ./gradlew -q :app:signingReport | sed -n '/^Variant: release$/,/^Valid until/p' | grep -E '^(Variant|SHA-256)' || true
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          echo "apksigner: $apksigner"
           expected=$(printf '%s' "$KIWAMI_RELEASE_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
           [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
           for abi in arm64-v8a armeabi-v7a universal; do
             apk="app/build/outputs/apk/release/Kiwami-$abi-release.apk"
-            actual=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            certs=$("$apksigner" verify --print-certs "$apk")
+            # "Signer #1 …" normally; newer apksigner may say "Signer (minSdkVersion=…) …" instead.
+            actual=$(printf '%s\n' "$certs" | sed -n -E 's/^Signer[^:]* certificate SHA-256 digest: //p' | head -n1)
             [[ "$actual" == "$expected" ]] || {
-              echo "::error::Release signer mismatch for $abi"; exit 1;
+              printf '%s\n' "$certs" | grep -i 'digest' || true
+              echo "::error::Release signer mismatch for $abi: got '${actual}'"; exit 1;
             }
           done
       - name: Publish release for the in-app updater

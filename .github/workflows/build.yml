@@ -242,8 +242,9 @@ jobs:
           for abi in arm64-v8a armeabi-v7a universal; do
             apk="app/build/outputs/apk/release/Kiwami-$abi-release.apk"
             certs=$("$apksigner" verify --print-certs "$apk")
-            # "Signer #1 …" normally; newer apksigner may say "Signer (minSdkVersion=…) …" instead.
-            actual=$(printf '%s\n' "$certs" | sed -n -E 's/^Signer[^:]* certificate SHA-256 digest: //p' | head -n1)
+            # The line format differs between apksigner versions ("Signer #1 certificate SHA-256
+            # digest: …" vs build-tools 37's "V2 Signer: certificate SHA-256 digest: …").
+            actual=$(printf '%s\n' "$certs" | grep -i 'certificate SHA-256 digest:' | head -n1 | sed 's/.*digest: *//' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
             [[ "$actual" == "$expected" ]] || {
               printf '%s\n' "$certs" | grep -i 'digest' || true
               echo "::error::Release signer mismatch for $abi: got '${actual}'"; exit 1;

@@ -159,6 +159,14 @@ keyPassword=...
 
 Without that file the release build falls back to the debug key, which Android treats as a different app.
 
+To let GitHub Actions sign and publish releases when a `v*` tag is pushed, upload the same key as repository secrets once (needs the GitHub CLI, logged in):
+
+```powershell
+pwsh tools/set-release-secrets.ps1
+```
+
+`KIWAMI_RELEASE_CERT_SHA256` (the certificate's SHA-256, which isn't secret) has to be set as well; the workflow refuses to publish APKs signed with any other key.
+
 ### Tests
 
 Instrumented tests (currently the page enhancer) run on a connected device or emulator:

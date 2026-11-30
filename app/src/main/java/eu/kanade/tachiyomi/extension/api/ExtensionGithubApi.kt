@@ -1,5 +1,9 @@
 package eu.kanade.tachiyomi.extension.api
 
+import eu.kanade.tachiyomi.extension.util.ExtensionSignerTrust
+import uy.kohesive.injekt.api.get
+import uy.kohesive.injekt.Injekt
+import android.app.Application
 import ani.dantotsu.parsers.novel.AvailableNovelSources
 import ani.dantotsu.parsers.novel.NovelExtension
 import ani.dantotsu.settings.saving.PrefManager
@@ -83,6 +87,7 @@ internal class ExtensionGithubApi {
 
             repos.forEach {
                 try {
+                    recordRepositorySigner(it)
                     val repoExtensions = storeExtensionsOrNull(it)?.toAnimeStoreExtensions(it)
                         ?: fetchLegacyExtensions(it).toAnimeExtensions(it)
 
@@ -161,6 +166,7 @@ internal class ExtensionGithubApi {
 
             repos.forEach {
                 try {
+                    recordRepositorySigner(it)
                     val repoExtensions = storeExtensionsOrNull(it)?.toMangaStoreExtensions(it)
                         ?: fetchLegacyExtensions(it).toMangaExtensions(it)
 
@@ -355,6 +361,26 @@ internal class ExtensionGithubApi {
         }
 
         return with(json) { response.parseAs<List<ExtensionJsonObject>>() }
+    }
+
+    /**
+     * Reads the signing key [repo] publishes in its `repo.json` and remembers it, so extensions
+     * signed with that key are trusted (see [ExtensionSignerTrust]).
+     */
+    private suspend fun recordRepositorySigner(repo: String) {
+        val base = repo.substringBefore('?').trimEnd('/')
+        val dir = if (base.substringAfterLast('/').let { it.endsWith(".json") || it.endsWith(".pb") || it.endsWith(".gz") }) {
+            base.substringBeforeLast('/')
+        } else base
+        val fingerprint = try {
+            val body = networkService.client.newCall(GET("$dir/repo.json")).awaitSuccess()
+                .use { it.body.string() }
+            lenientJson.decodeFromString<LegacyRepoJson>(body).meta?.signingKeyFingerprint
+        } catch (e: Throwable) {
+            null
+        }
+        val context = Injekt.get<Application>()
+        ExtensionSignerTrust.recordRepositorySigner(context, repo, fingerprint)
     }
 
     /**

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.anime
 
+import eu.kanade.tachiyomi.extension.util.ExtensionSignerTrust
 import android.content.Context
 import android.graphics.drawable.Drawable
 import ani.dantotsu.media.MediaType
@@ -136,8 +137,16 @@ class AnimeExtensionManager(
         enableAdditionalSubLanguages(extensions)
 
         _availableAnimeExtensionsFlow.value = extensions
+        loadNewlyTrustedExtensions()
         updatedInstalledAnimeExtensionsStatuses(extensions)
         setupAvailableAnimeExtensionsSourcesDataMap(extensions)
+    }
+
+    /** Installed extensions a just-fetched repository vouches for, which were held back until now. */
+    private fun loadNewlyTrustedExtensions() {
+        val loaded = _installedAnimeExtensionsFlow.value.mapTo(HashSet()) { it.pkgName }
+        ExtensionSignerTrust.trustedButNotLoaded(context, MediaType.ANIME, loaded)
+            .forEach { loadApprovedExtension(it) }
     }
 
     /**

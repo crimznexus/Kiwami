@@ -60,8 +60,18 @@ internal data class NetworkExtensionStore(
     }
 }
 
-/** A legacy repo's `repo.json`; `index_v2` points at the store index when the repo has one. */
+/**
+ * A repo's `repo.json`: `index_v2` points at the store index when the repo has one, and
+ * `meta.signingKeyFingerprint` is the SHA-256 of the certificate its extensions are signed with.
+ */
 @Serializable
 internal data class LegacyRepoJson(
     @SerialName("index_v2") val indexV2: String? = null,
-)
+    val meta: Meta? = null,
+) {
+    @Serializable
+    data class Meta(
+        val name: String? = null,
+        val signingKeyFingerprint: String? = null,
+    )
+}

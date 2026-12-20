@@ -677,9 +677,6 @@ class AnilistQueries {
             val allowed = AdultContent.isAllowed
             val list = subMap.values.filterTo(arrayListOf()) { allowed || !it.isAdult }
             list.sortByDescending { it.meanScore }
-            // Keep a general-audience title in the first visible pair if one exists.
-            val firstGeneral = list.indexOfFirst { !it.isAdult }
-            if (firstGeneral > 1) list.add(1, list.removeAt(firstGeneral))
             returnMap["recommendations"] = list
         }
 
@@ -923,11 +920,10 @@ class AnilistQueries {
         season: String? = null,
         id: Int? = null,
         hd: Boolean = false,
-        adultOnly: Boolean = false
     ): AniMangaSearchResults? {
         val variables = searchVariables(mapOf(
             "type" to type,
-            "isAdult" to adultFilter(AdultContent.isAllowed, adultOnly || isAdult),
+            "isAdult" to adultFilter(AdultContent.isAllowed, isAdult),
             "onList" to onList,
             "page" to page,
             "id" to id,
@@ -950,7 +946,9 @@ class AnilistQueries {
             executeQuery<Query.Page>(aniMangaSearch(perPage), variables, true)?.data?.page
         if (response?.media != null) {
             val responseArray = arrayListOf<Media>()
+            val allowed = AdultContent.isAllowed
             response.media?.forEach { i ->
+                if (!allowed && i.isAdult != false) return@forEach
                 val userStatus = i.mediaListEntry?.status.toString()
                 val genresArr = arrayListOf<String>()
                 if (i.genres != null) {
@@ -1158,7 +1156,8 @@ class AnilistQueries {
 
     private fun mediaList(media1: Page?): ArrayList<Media> {
         val combinedList = arrayListOf<Media>()
-        media1?.media?.mapTo(combinedList) { Media(it) }
+        val allowed = AdultContent.isAllowed
+        media1?.media?.filter { allowed || it.isAdult == false }?.mapTo(combinedList) { Media(it) }
         return combinedList
     }
 
@@ -1175,7 +1174,7 @@ class AnilistQueries {
             type == "MANGA" && !getPreference(PrefName.IncludeMangaList) -> "onList:false"
             else -> ""
         }
-        val isAdult = adultFilter(AdultContent.isAllowed, AdultContent.adultOnlyFilter)?.let { "isAdult:$it" }.orEmpty()
+        val isAdult = adultFilter(AdultContent.isAllowed)?.let { "isAdult:$it" }.orEmpty()
         val formatFilter = format?.let { "format:$it, " } ?: ""
         val countryFilter = country?.let { "countryOfOrigin:$it, " } ?: ""
 
@@ -1247,7 +1246,7 @@ class AnilistQueries {
 
         fun filterRecentUpdates(page: Page?): ArrayList<Media> {
             val listOnly = getPreference(PrefName.RecentlyListOnly)
-            val filter = adultFilter(AdultContent.isAllowed, AdultContent.adultOnlyFilter)
+            val filter = adultFilter(AdultContent.isAllowed)
             val idArr = mutableSetOf<Int>()
             return page?.airingSchedules?.mapNotNull { i ->
                 i.media?.takeIf { !idArr.contains(it.id) }?.let {

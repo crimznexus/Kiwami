@@ -17,12 +17,11 @@ import ani.dantotsu.settings.saving.PrefName
  */
 object AdultContent {
 
-    /** The local opt-in. Setting this to false also clears the adult-only explore filter. */
+    /** The local opt-in allows mixed feeds. Only search has an exclusive filter. */
     var enabled: Boolean
         get() = PrefManager.getVal(PrefName.AdultContentEnabled)
         set(value) {
             PrefManager.setVal(PrefName.AdultContentEnabled, value)
-            if (!value) PrefManager.setVal(PrefName.AdultOnly, false)
         }
 
     /** Whether adult titles may be surfaced anywhere in the UI. */
@@ -33,11 +32,4 @@ object AdultContent {
      * switched off — the case worth explaining, since the toggle otherwise looks broken.
      */
     val blockedByAnilist: Boolean get() = enabled && !Anilist.adult
-
-    /**
-     * The explore page's "adult only" filter. Reading it through here means a stale saved
-     * value can never turn explore into an 18+ feed while the gate is shut.
-     */
-    val adultOnlyFilter: Boolean
-        get() = isAllowed && PrefManager.getVal(PrefName.AdultOnly)
 }

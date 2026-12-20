@@ -25,6 +25,39 @@ import org.junit.runner.RunWith
 class SearchReaderSmokeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun searchAdultToggleRequiresPermissionAndIsNeverSelectedByDefault() {
+        val gate = ani.dantotsu.settings.AdultContent
+        val account = ani.dantotsu.connections.anilist.Anilist
+        val previous = gate.enabled
+        val previousAccount = account.adult
+        try {
+            for (allowed in listOf(false, true)) {
+                gate.enabled = allowed
+                account.adult = true
+                ActivityScenario.launch(SearchActivity::class.java).use { screen ->
+                    instrumentation.waitForIdleSync()
+                    screen.onActivity {
+                        val toggle = it.findViewById<android.widget.CompoundButton>(R.id.searchAdultCheck)
+                        assertTrue(toggle.isShown)
+                        assertTrue(!toggle.isChecked && !it.aniMangaResult.isAdult)
+                        toggle.performClick()
+                        assertEquals(allowed, toggle.isChecked)
+                        assertEquals(allowed, it.aniMangaResult.isAdult)
+                        if (allowed) {
+                            toggle.performClick()
+                            assertTrue(!it.aniMangaResult.isAdult)
+                            it.emptyMediaAdapter()
+                        }
+                    }
+                    if (!allowed) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                }
+            }
+        } finally {
+            gate.enabled = previous
+            account.adult = previousAccount
+        }
+    }
+
     @Test fun clearingLiveSearchCancelsPendingPage() {
         ActivityScenario.launch(SearchActivity::class.java).use { screen ->
             instrumentation.waitForIdleSync()

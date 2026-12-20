@@ -81,7 +81,7 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
             binding.searchBar.startIconDrawable = startIconDrawable
         }
 
-        var adult = activity.aniMangaResult.isAdult
+        var adult = AdultContent.isAllowed && activity.aniMangaResult.isAdult
         var listOnly = activity.aniMangaResult.onList
 
         binding.searchBarText.removeTextChangedListener(textWatcher)
@@ -228,14 +228,31 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
             activity.recycler()
         }
 
-        if (AdultContent.isAllowed) {
-            binding.searchAdultCheck.visibility = View.VISIBLE
-            binding.searchAdultCheck.isChecked = adult
-            binding.searchAdultCheck.setOnCheckedChangeListener { _, b ->
-                adult = b
-                searchTitle()
+        binding.searchAdultCheck.visibility = View.VISIBLE
+        binding.searchAdultCheck.setOnClickListener {
+            if (!AdultContent.isAllowed) {
+                binding.searchAdultCheck.isChecked = false
+                val (message, screen) = when {
+                    !AdultContent.enabled -> R.string.adult_search_permission to
+                        ani.dantotsu.settings.SettingsCommonActivity::class.java
+                    Anilist.userid == null -> R.string.adult_search_login to
+                        ani.dantotsu.settings.SettingsAccountActivity::class.java
+                    else -> R.string.adult_content_anilist_required to
+                        ani.dantotsu.settings.AnilistSettingsActivity::class.java
+                }
+                androidx.appcompat.app.AlertDialog.Builder(activity)
+                    .setTitle(R.string.adult_content)
+                    .setMessage(message)
+                    .setPositiveButton(R.string.settings) { _, _ ->
+                        activity.startActivity(Intent(activity, screen))
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+                return@setOnClickListener
             }
-        } else binding.searchAdultCheck.visibility = View.GONE
+            adult = binding.searchAdultCheck.isChecked
+            searchTitle()
+        }
         binding.searchList.apply {
             if (Anilist.userid != null) {
                 visibility = View.VISIBLE

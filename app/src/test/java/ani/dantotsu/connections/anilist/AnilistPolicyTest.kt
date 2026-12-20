@@ -18,6 +18,18 @@ class AnilistPolicyTest {
         assertEquals(false, adultFilter(allowed = false, exclusive = false))
     }
 
+    @Test fun discoveryNeverSendsAnAdultOnlyFilter() {
+        for (type in listOf("ANIME", "MANGA")) {
+            for (page in listOf(1, 2)) {
+                fun variables(allowed: Boolean) = response(searchVariables(mapOf(
+                    "type" to type, "page" to page, "isAdult" to adultFilter(allowed)
+                )))
+                assertFalse(variables(true).containsKey("isAdult"))
+                assertEquals("false", variables(false)["isAdult"].toString())
+            }
+        }
+    }
+
     @Test fun missingResponsesNeverConfirmListWrites() {
         assertFalse(null.confirmedDeletion())
         assertFalse(null.confirmedLists(listOf("A"), null))

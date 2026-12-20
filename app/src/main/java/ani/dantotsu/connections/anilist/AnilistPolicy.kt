@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 // null means no equality filter. Mixed discovery must not send isAdult=false.
-internal fun adultFilter(allowed: Boolean, exclusive: Boolean): Boolean? = when {
+internal fun adultFilter(allowed: Boolean, exclusive: Boolean = false): Boolean? = when {
     !allowed -> false
     exclusive -> true
     else -> null

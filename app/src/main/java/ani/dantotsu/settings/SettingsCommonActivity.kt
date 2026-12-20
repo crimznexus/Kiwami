@@ -415,18 +415,6 @@ class SettingsCommonActivity : AppCompatActivity() {
                                 }
                             },
                         ),
-                        Settings(
-                            type = 2,
-                            name = getString(R.string.adult_only_content),
-                            desc = getString(R.string.adult_only_content_desc),
-                            icon = R.drawable.ic_round_nsfw_24,
-                            isChecked = PrefManager.getVal(PrefName.AdultOnly),
-                            switch = { isChecked, _ ->
-                                PrefManager.setVal(PrefName.AdultOnly, isChecked)
-                                restartApp()
-                            },
-                            isVisible = AdultContent.isAllowed,
-                        ),
                     ),
                 )
             settingsRecyclerView.apply {

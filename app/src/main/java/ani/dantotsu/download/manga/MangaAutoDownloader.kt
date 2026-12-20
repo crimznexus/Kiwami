@@ -30,6 +30,17 @@ object MangaAutoDownloader {
      */
     private const val DEFAULT_AHEAD = 1
 
+    fun bindDeleteAfterReading(toggle: android.widget.CompoundButton, mediaId: Int) {
+        toggle.setOnCheckedChangeListener(null)
+        toggle.isChecked = deleteAfterReading(mediaId)
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            PrefManager.setCustomVal(mediaId.toString() + "_delete_after_reading", enabled)
+        }
+    }
+
+    fun deleteAfterReading(mediaId: Int): Boolean =
+        PrefManager.getCustomVal(mediaId.toString() + "_delete_after_reading", false)
+
     fun aheadCount(mediaId: Int): Int = PrefManager.getCustomVal(key(mediaId), DEFAULT_AHEAD)
 
     fun setAheadCount(mediaId: Int, count: Int) {

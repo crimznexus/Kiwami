@@ -4,17 +4,22 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import ani.dantotsu.R
+import ani.dantotsu.connections.anilist.AnilistSearch.State
 import android.view.WindowManager
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updatePaddingRelative
-import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.connections.anilist.AniMangaSearchResults
-import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.AnilistSearch
 import ani.dantotsu.connections.anilist.AnilistSearch.SearchType
 import ani.dantotsu.connections.anilist.CharacterSearchResults
@@ -31,14 +36,9 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import java.util.Timer
-import java.util.TimerTask
 
 class SearchActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySearchBinding
-    private val scope = lifecycleScope
     val model: AnilistSearch by viewModels()
 
     var style: Int = 0
@@ -51,7 +51,7 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var staffAdaptor: AuthorAdapter
     private lateinit var usersAdapter: UsersAdapter
 
-    private lateinit var progressAdapter: ProgressAdapter
+    private val progressAdapter = SearchFooter()
     private lateinit var concatAdapter: ConcatAdapter
     private lateinit var headerAdaptor: HeaderInterface
 
@@ -133,10 +133,9 @@ class SearchActivity : AppCompatActivity() {
                         results = mutableListOf(),
                         hasNextPage = false
                     )
-
-                    characterResult = model.characterSearchResults
-                    characterAdaptor = CharacterAdapter(model.characterSearchResults.results)
                 }
+                characterResult = model.characterSearchResults
+                characterAdaptor = CharacterAdapter(model.characterSearchResults.results)
             }
 
             SearchType.STUDIO -> {
@@ -147,10 +146,9 @@ class SearchActivity : AppCompatActivity() {
                         results = mutableListOf(),
                         hasNextPage = false
                     )
-
-                    studioResult = model.studioSearchResults
-                    studioAdaptor = StudioAdapter(model.studioSearchResults.results)
                 }
+                studioResult = model.studioSearchResults
+                studioAdaptor = StudioAdapter(model.studioSearchResults.results)
             }
 
             SearchType.STAFF -> {
@@ -161,10 +159,9 @@ class SearchActivity : AppCompatActivity() {
                         results = mutableListOf(),
                         hasNextPage = false
                     )
-
-                    staffResult = model.staffSearchResults
-                    staffAdaptor = AuthorAdapter(model.staffSearchResults.results)
                 }
+                staffResult = model.staffSearchResults
+                staffAdaptor = AuthorAdapter(model.staffSearchResults.results)
             }
 
             SearchType.USER -> {
@@ -175,21 +172,19 @@ class SearchActivity : AppCompatActivity() {
                         results = mutableListOf(),
                         hasNextPage = false
                     )
-
-                    userResult = model.userSearchResults
-                    usersAdapter = UsersAdapter(model.userSearchResults.results, grid = true)
                 }
+                userResult = model.userSearchResults
+                usersAdapter = UsersAdapter(model.userSearchResults.results, grid = true)
             }
         }
 
-        progressAdapter = ProgressAdapter(searched = model.searched)
         headerAdaptor = if (searchType == SearchType.ANIME || searchType == SearchType.MANGA) {
             SearchAdapter(this, searchType)
         } else {
             SupportingSearchAdapter(this, searchType)
         }
 
-        val gridSize = (screenWidth / 120f).toInt()
+        val gridSize = (screenWidth / 120f).toInt().coerceAtLeast(1)
         val gridLayoutManager = GridLayoutManager(this, gridSize)
         gridLayoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int {
@@ -229,225 +224,69 @@ class SearchActivity : AppCompatActivity() {
         binding.searchRecyclerView.layoutManager = gridLayoutManager
         binding.searchRecyclerView.adapter = concatAdapter
 
-        binding.searchRecyclerView.addOnScrollListener(object :
-            RecyclerView.OnScrollListener() {
+        binding.searchRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(v: RecyclerView, dx: Int, dy: Int) {
-                if (!v.canScrollVertically(1)) {
-                    if (model.hasNextPage(searchType) && model.resultsIsNotEmpty(searchType) && !loading) {
-                        scope.launch(Dispatchers.IO) {
-                            model.loadNextPage(searchType)
-                        }
-                    }
+                if (!v.canScrollVertically(1)) v.post {
+                    if (!v.canScrollVertically(1) && v.isAttachedToWindow) model.next(searchType)
                 }
-                super.onScrolled(v, dx, dy)
             }
         })
 
-        when (searchType) {
-            SearchType.ANIME, SearchType.MANGA -> {
-                model.getSearch<AniMangaSearchResults>(searchType).observe(this) {
-                    if (it != null) {
-                        model.aniMangaSearchResults.apply {
-                            onList = it.onList
-                            isAdult = it.isAdult
-                            perPage = it.perPage
-                            search = it.search
-                            sort = it.sort
-                            genres = it.genres
-                            excludedGenres = it.excludedGenres
-                            excludedTags = it.excludedTags
-                            tags = it.tags
-                            season = it.season
-                            startYear = it.startYear
-                            seasonYear = it.seasonYear
-                            status = it.status
-                            source = it.source
-                            format = it.format
-                            countryOfOrigin = it.countryOfOrigin
-                            page = it.page
-                            hasNextPage = it.hasNextPage
-                        }
-
-                        val prev = model.aniMangaSearchResults.results.size
-                        model.aniMangaSearchResults.results.addAll(it.results)
-                        mediaAdaptor.notifyItemRangeInserted(prev, it.results.size)
-
-                        progressAdapter.bar?.isVisible = it.hasNextPage
-                    }
-                }
+        model.state.observe(this) { state ->
+            if (state != State.LOADING) {
+                concatAdapter.adapters[1].notifyDataSetChanged()
             }
-
-            SearchType.CHARACTER -> {
-                model.getSearch<CharacterSearchResults>(searchType).observe(this) {
-                    if (it != null) {
-                        model.characterSearchResults.apply {
-                            search = it.search
-                            page = it.page
-                            hasNextPage = it.hasNextPage
-                        }
-
-                        val prev = model.characterSearchResults.results.size
-                        model.characterSearchResults.results.addAll(it.results)
-                        characterAdaptor.notifyItemRangeInserted(prev, it.results.size)
-
-                        progressAdapter.bar?.isVisible = it.hasNextPage
-                    }
-                }
-            }
-
-            SearchType.STUDIO -> {
-                model.getSearch<StudioSearchResults>(searchType).observe(this) {
-                    if (it != null) {
-                        model.studioSearchResults.apply {
-                            search = it.search
-                            page = it.page
-                            hasNextPage = it.hasNextPage
-                        }
-
-                        val prev = model.studioSearchResults.results.size
-                        model.studioSearchResults.results.addAll(it.results)
-                        studioAdaptor.notifyItemRangeInserted(prev, it.results.size)
-
-                        progressAdapter.bar?.isVisible = it.hasNextPage
-                    }
-                }
-            }
-
-            SearchType.STAFF -> {
-                model.getSearch<StaffSearchResults>(searchType).observe(this) {
-                    if (it != null) {
-                        model.staffSearchResults.apply {
-                            search = it.search
-                            page = it.page
-                            hasNextPage = it.hasNextPage
-                        }
-
-                        val prev = model.staffSearchResults.results.size
-                        model.staffSearchResults.results.addAll(it.results)
-                        staffAdaptor.notifyItemRangeInserted(prev, it.results.size)
-
-                        progressAdapter.bar?.isVisible = it.hasNextPage
-                    }
-                }
-            }
-
-            SearchType.USER -> {
-                model.getSearch<UserSearchResults>(searchType).observe(this) {
-                    if (it != null) {
-                        model.userSearchResults.apply {
-                            search = it.search
-                            page = it.page
-                            hasNextPage = it.hasNextPage
-                        }
-
-                        val prev = model.userSearchResults.results.size
-                        model.userSearchResults.results.addAll(it.results)
-                        usersAdapter.notifyItemRangeInserted(prev, it.results.size)
-
-                        progressAdapter.bar?.isVisible = it.hasNextPage
-                    }
-                }
-            }
+            progressAdapter.notifyItemChanged(0)
         }
-
-        progressAdapter.ready.observe(this) {
-            if (it == true) {
-                if (!notSet) {
-                    if (!model.searched) {
-                        model.searched = true
-                        headerAdaptor.search?.run()
-                    }
-                } else
-                    headerAdaptor.requestFocus?.run()
-
-                if (intent.getBooleanExtra("search", false)) {
-                    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED)
-                    search()
+        if (notSet) {
+            binding.searchRecyclerView.doOnNextLayout {
+                binding.searchRecyclerView.post {
+                    if (intent.getBooleanExtra("search", false)) {
+                        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED)
+                        search()
+                    } else headerAdaptor.requestFocus?.run()
                 }
             }
         }
     }
 
-    fun emptyMediaAdapter() {
-        searchTimer.cancel()
-        searchTimer.purge()
-        when (searchType) {
-            SearchType.ANIME, SearchType.MANGA -> {
-                mediaAdaptor.notifyItemRangeRemoved(0, model.aniMangaSearchResults.results.size)
-                model.aniMangaSearchResults.results.clear()
-            }
+    fun emptyMediaAdapter() = model.reset(searchType)
 
-            SearchType.CHARACTER -> {
-                characterAdaptor.notifyItemRangeRemoved(
-                    0,
-                    model.characterSearchResults.results.size
-                )
-                model.characterSearchResults.results.clear()
-            }
-
-            SearchType.STUDIO -> {
-                studioAdaptor.notifyItemRangeRemoved(0, model.studioSearchResults.results.size)
-                model.studioSearchResults.results.clear()
-            }
-
-            SearchType.STAFF -> {
-                staffAdaptor.notifyItemRangeRemoved(0, model.staffSearchResults.results.size)
-                model.staffSearchResults.results.clear()
-            }
-
-            SearchType.USER -> {
-                usersAdapter.notifyItemRangeRemoved(0, model.userSearchResults.results.size)
-                model.userSearchResults.results.clear()
-            }
-        }
-        progressAdapter.bar?.visibility = View.GONE
-    }
-
-    private var searchTimer = Timer()
-    private var loading = false
     fun search() {
         headerAdaptor.setHistoryVisibility(false)
-        val size = model.size(searchType)
-        model.clearResults(searchType)
-        binding.searchRecyclerView.post {
-            when (searchType) {
-                SearchType.ANIME, SearchType.MANGA -> {
-                    mediaAdaptor.notifyItemRangeRemoved(0, size)
-                }
+        model.search(searchType)
+    }
 
-                SearchType.CHARACTER -> {
-                    characterAdaptor.notifyItemRangeRemoved(0, size)
-                }
+    private inner class SearchFooter : RecyclerView.Adapter<FooterHolder>() {
+        override fun getItemCount() = 1
 
-                SearchType.STUDIO -> {
-                    studioAdaptor.notifyItemRangeRemoved(0, size)
-                }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FooterHolder =
+            FooterHolder(LinearLayout(parent.context).apply {
+                gravity = android.view.Gravity.CENTER
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            })
 
-                SearchType.STAFF -> {
-                    staffAdaptor.notifyItemRangeRemoved(0, size)
-                }
-
-                SearchType.USER -> {
-                    usersAdapter.notifyItemRangeRemoved(0, size)
-                }
-            }
+        override fun onBindViewHolder(holder: FooterHolder, position: Int) {
+            val state = model.state.value
+            holder.spinner.isVisible = state == State.LOADING
+            holder.message.isVisible = state == State.EMPTY || state == State.FAILED
+            holder.message.setText(if (state == State.FAILED) R.string.search_load_retry else R.string.search_no_matches)
+            holder.message.setOnClickListener(if (state == State.FAILED) {
+                View.OnClickListener { model.retry(searchType) }
+            } else null)
+            holder.message.isClickable = state == State.FAILED
         }
+    }
 
-        progressAdapter.bar?.visibility = View.VISIBLE
-
-        searchTimer.cancel()
-        searchTimer.purge()
-        val timerTask: TimerTask = object : TimerTask() {
-            override fun run() {
-                scope.launch(Dispatchers.IO) {
-                    loading = true
-                    model.loadSearch(searchType)
-                    loading = false
-                }
-            }
+    private class FooterHolder(row: LinearLayout) : RecyclerView.ViewHolder(row) {
+        val spinner = ProgressBar(row.context).also { row.addView(it) }
+        val message = TextView(row.context).apply {
+            setPadding(16f.px, 16f.px, 16f.px, 16f.px)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            row.addView(this)
         }
-        searchTimer = Timer()
-        searchTimer.schedule(timerTask, 500)
     }
 
     @SuppressLint("NotifyDataSetChanged")

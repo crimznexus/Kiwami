@@ -135,14 +135,9 @@ class AnilistMutations {
                 }
             }
         """.trimIndent()
-        val variables = """
-            {
-                "name": "$name",
-                "type": "$type"
-            }
-        """.trimIndent()
+        val variables = Gson().toJson(mapOf("name" to name, "type" to type))
         val result = executeQuery<JsonObject>(query, variables)
-        return result?.get("errors") == null
+        return result.confirmedDeletion()
     }
 
     suspend fun updateCustomLists(
@@ -163,16 +158,13 @@ class AnilistMutations {
                 }
             }
         """.trimIndent()
-        val variables = """
-            {
-                ${animeCustomLists?.let { """"animeListOptions": {"customLists": ${Gson().toJson(it)}}""" } ?: ""}
-                ${if (animeCustomLists != null && mangaCustomLists != null) "," else ""}
-                ${mangaCustomLists?.let { """"mangaListOptions": {"customLists": ${Gson().toJson(it)}}""" } ?: ""}
-            }
-        """.trimIndent().replace("\n", "").replace("""    """, "").replace(",}", "}")
+        val variables = Gson().toJson(mapOf(
+            "animeListOptions" to animeCustomLists?.let { mapOf("customLists" to it) },
+            "mangaListOptions" to mangaCustomLists?.let { mapOf("customLists" to it) }
+        ).filterValues { it != null })
 
         val result = executeQuery<JsonObject>(query, variables)
-        return result?.get("errors") == null
+        return result.confirmedLists(animeCustomLists, mangaCustomLists)
     }
 
     suspend fun editList(

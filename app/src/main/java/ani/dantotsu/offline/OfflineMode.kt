@@ -59,11 +59,11 @@ object OfflineMode {
      * when there is still no connection.
      */
     fun exit(activity: Activity): Boolean {
-        PrefManager.setVal(PrefName.OfflineMode, false)
         if (!isOnline(activity)) {
             snackString(activity.getString(R.string.offline_still_no_connection), activity)
             return false
         }
+        PrefManager.setVal(PrefName.OfflineMode, false)
         startMainActivity(activity)
         return true
     }

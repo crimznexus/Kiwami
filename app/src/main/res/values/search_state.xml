@@ -1,0 +1,4 @@
+<resources>
+    <string name="search_load_retry">Search failed. Tap to retry</string>
+    <string name="search_no_matches">No matches found</string>
+</resources>

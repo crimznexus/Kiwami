@@ -674,7 +674,12 @@ class AnilistQueries {
                     subMap[media.id] = media
                 }
             }
-            val list = ArrayList(subMap.values).apply { sortByDescending { it.meanScore } }
+            val allowed = AdultContent.isAllowed
+            val list = subMap.values.filterTo(arrayListOf()) { allowed || !it.isAdult }
+            list.sortByDescending { it.meanScore }
+            // Keep a general-audience title in the first visible pair if one exists.
+            val firstGeneral = list.indexOfFirst { !it.isAdult }
+            if (firstGeneral > 1) list.add(1, list.removeAt(firstGeneral))
             returnMap["recommendations"] = list
         }
 
@@ -714,10 +719,12 @@ class AnilistQueries {
     suspend fun getMediaLists(
         anime: Boolean,
         userId: Int,
-        sortOrder: String? = null
+        sortOrder: String? = null,
+        requireSuccess: Boolean = false
     ): MutableMap<String, ArrayList<Media>> {
         val response =
             executeQuery<Query.MediaListCollection>("""{ MediaListCollection(userId: $userId, type: ${if (anime) "ANIME" else "MANGA"}) { lists { name isCustomList entries { status progress private score(format:POINT_100) updatedAt media { id idMal isAdult type status chapters episodes nextAiringEpisode {episode airingAt timeUntilAiring} bannerImage genres meanScore isFavourite format coverImage{large} startDate{year month day} title {english romaji userPreferred } } } } user { id mediaListOptions { rowOrder animeList { sectionOrder } mangaList { sectionOrder } } } } }""")
+        if (requireSuccess) checkNotNull(response?.data?.mediaListCollection?.lists)
         val sorted = mutableMapOf<String, ArrayList<Media>>()
         val unsorted = mutableMapOf<String, ArrayList<Media>>()
         val all = arrayListOf<Media>()
@@ -918,51 +925,27 @@ class AnilistQueries {
         hd: Boolean = false,
         adultOnly: Boolean = false
     ): AniMangaSearchResults? {
-        val variables = """{"type":"$type","isAdult":$isAdult
-            ${if (adultOnly) ""","isAdult":true""" else ""}
-            ${if (onList != null) ""","onList":$onList""" else ""}
-            ${if (page != null) ""","page":"$page"""" else ""}
-            ${if (id != null) ""","id":"$id"""" else ""}
-            ${if (type == "ANIME" && seasonYear != null) ""","seasonYear":"$seasonYear"""" else ""}
-            ${if (type == "MANGA" && startYear != null) ""","yearGreater":${startYear}0000,"yearLesser":${startYear + 1}0000""" else ""}
-            ${if (season != null) ""","season":"$season"""" else ""}
-            ${if (search != null) ""","search":"$search"""" else ""}
-            ${if (source != null) ""","source":"$source"""" else ""}
-            ${if (sort != null) ""","sort":"$sort"""" else ""}
-            ${if (status != null) ""","status":"$status"""" else ""}
-            ${if (format != null) ""","format":"${format.replace(" ", "_")}"""" else ""}
-            ${if (countryOfOrigin != null) ""","countryOfOrigin":"$countryOfOrigin"""" else ""}
-            ${if (genres?.isNotEmpty() == true) ""","genres":[${genres.joinToString { "\"$it\"" }}]""" else ""}
-            ${
-            if (excludedGenres?.isNotEmpty() == true)
-                ""","excludedGenres":[${
-                    excludedGenres.joinToString {
-                        "\"${
-                            it.replace(
-                                "Not ",
-                                ""
-                            )
-                        }\""
-                    }
-                }]"""
-            else ""
-        }
-            ${if (tags?.isNotEmpty() == true) ""","tags":[${tags.joinToString { "\"$it\"" }}]""" else ""}
-            ${
-            if (excludedTags?.isNotEmpty() == true)
-                ""","excludedTags":[${
-                    excludedTags.joinToString {
-                        "\"${
-                            it.replace(
-                                "Not ",
-                                ""
-                            )
-                        }\""
-                    }
-                }]"""
-            else ""
-        }
-            }""".prepare()
+        val variables = searchVariables(mapOf(
+            "type" to type,
+            "isAdult" to adultFilter(AdultContent.isAllowed, adultOnly || isAdult),
+            "onList" to onList,
+            "page" to page,
+            "id" to id,
+            "seasonYear" to seasonYear?.takeIf { type == "ANIME" },
+            "yearGreater" to startYear?.takeIf { type == "MANGA" }?.times(10000),
+            "yearLesser" to startYear?.takeIf { type == "MANGA" }?.let { (it + 1) * 10000 },
+            "season" to season,
+            "search" to search,
+            "source" to source,
+            "sort" to sort,
+            "status" to status,
+            "format" to format?.replace(" ", "_"),
+            "countryOfOrigin" to countryOfOrigin,
+            "genres" to genres?.takeIf { it.isNotEmpty() },
+            "excludedGenres" to excludedGenres?.takeIf { it.isNotEmpty() }?.map { it.removePrefix("Not ") },
+            "tags" to tags?.takeIf { it.isNotEmpty() },
+            "excludedTags" to excludedTags?.takeIf { it.isNotEmpty() }?.map { it.removePrefix("Not ") }
+        ))
         val response =
             executeQuery<Query.Page>(aniMangaSearch(perPage), variables, true)?.data?.page
         if (response?.media != null) {
@@ -1013,17 +996,17 @@ class AnilistQueries {
     suspend fun searchCharacters(page: Int, search: String?): CharacterSearchResults? {
         if (search.isNullOrBlank()) return null
         val query = """
-           {
+           query (${"$"}search: String) {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               characters(search: "$search") {
+               characters(search: ${"$"}search) {
                   ${characterInformation(false)}
                }
              }
            }
         """.prepare()
 
-        val response = executeQuery<Query.Page>(query, force = true)?.data?.page
+        val response = executeQuery<Query.Page>(query, searchVariables(mapOf("search" to search)), force = true)?.data?.page
 
         if (response?.characters != null) {
             val responseArray = arrayListOf<Character>()
@@ -1059,17 +1042,17 @@ class AnilistQueries {
     suspend fun searchStudios(page: Int, search: String?): StudioSearchResults? {
         if (search.isNullOrBlank()) return null
         val query = """
-           {
+           query (${"$"}search: String) {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               studios(search: "$search") {
+               studios(search: ${"$"}search) {
                   ${studioInformation(1, 1)}
                }
              }
            }
         """.prepare()
 
-        val response = executeQuery<Query.Page>(query, force = true)?.data?.page
+        val response = executeQuery<Query.Page>(query, searchVariables(mapOf("search" to search)), force = true)?.data?.page
 
         if (response?.studios != null) {
             val responseArray = arrayListOf<Studio>()
@@ -1100,17 +1083,17 @@ class AnilistQueries {
     suspend fun searchStaff(page: Int, search: String?): StaffSearchResults? {
         if (search.isNullOrBlank()) return null
         val query = """
-           {
+           query (${"$"}search: String) {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               staff(search: "$search") {
+               staff(search: ${"$"}search) {
                   ${staffInformation(1, 1)}
                }
              }
            }
         """.prepare()
 
-        val response = executeQuery<Query.Page>(query, force = true)?.data?.page
+        val response = executeQuery<Query.Page>(query, searchVariables(mapOf("search" to search)), force = true)?.data?.page
 
         if (response?.staff != null) {
             val responseArray = arrayListOf<Author>()
@@ -1141,17 +1124,17 @@ class AnilistQueries {
 
     suspend fun searchUsers(page: Int, search: String?): UserSearchResults? {
         val query = """
-           {
+           query (${"$"}search: String) {
              Page(page: $page, perPage: $ITEMS_PER_PAGE) {
                $standardPageInformation
-               users(search: "$search") {
+               users(search: ${"$"}search) {
                   ${userInformation()}
                }
              }
            }
         """.prepare()
 
-        val response = executeQuery<Query.Page>(query, force = true)?.data?.page
+        val response = executeQuery<Query.Page>(query, searchVariables(mapOf("search" to search)), force = true)?.data?.page
 
         if (response?.users != null) {
             val users = response.users?.map { user ->
@@ -1192,7 +1175,7 @@ class AnilistQueries {
             type == "MANGA" && !getPreference(PrefName.IncludeMangaList) -> "onList:false"
             else -> ""
         }
-        val isAdult = if (AdultContent.adultOnlyFilter) "isAdult:true" else ""
+        val isAdult = adultFilter(AdultContent.isAllowed, AdultContent.adultOnlyFilter)?.let { "isAdult:$it" }.orEmpty()
         val formatFilter = format?.let { "format:$it, " } ?: ""
         val countryFilter = country?.let { "countryOfOrigin:$it, " } ?: ""
 
@@ -1264,13 +1247,13 @@ class AnilistQueries {
 
         fun filterRecentUpdates(page: Page?): ArrayList<Media> {
             val listOnly = getPreference(PrefName.RecentlyListOnly)
-            val adultOnly = AdultContent.adultOnlyFilter
+            val filter = adultFilter(AdultContent.isAllowed, AdultContent.adultOnlyFilter)
             val idArr = mutableSetOf<Int>()
             return page?.airingSchedules?.mapNotNull { i ->
                 i.media?.takeIf { !idArr.contains(it.id) }?.let {
                     val shouldAdd = when {
-                        !listOnly && it.countryOfOrigin == "JP" && adultOnly && it.isAdult == true -> true
-                        !listOnly && !adultOnly && it.countryOfOrigin == "JP" && it.isAdult == false -> true
+                        filter != null && it.isAdult != filter -> false
+                        !listOnly && it.countryOfOrigin == "JP" -> true
                         listOnly && it.mediaListEntry != null -> true
                         else -> false
                     }

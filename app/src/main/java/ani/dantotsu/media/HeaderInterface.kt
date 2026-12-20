@@ -1,5 +1,7 @@
 package ani.dantotsu.media
 
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
@@ -15,6 +17,16 @@ abstract class HeaderInterface : RecyclerView.Adapter<HeaderInterface.SearchHead
     var requestFocus: Runnable? = null
     protected var textWatcher: TextWatcher? = null
     protected lateinit var searchHistoryAdapter: SearchHistoryAdapter
+
+    protected fun bindHistory(type: ani.dantotsu.connections.anilist.AnilistSearch.SearchType, activity: SearchActivity) {
+        if (!::searchHistoryAdapter.isInitialized) {
+            searchHistoryAdapter = SearchHistoryAdapter(type, activity) {
+                binding.searchBarText.setText(it)
+                binding.searchBarText.setSelection(it.length)
+            }
+            searchHistoryAdapter.onHistoryChanged = { updateClearHistoryVisibility() }
+        }
+    }
     protected lateinit var binding: ItemSearchHeaderBinding
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SearchHeaderViewHolder {
@@ -28,7 +40,9 @@ abstract class HeaderInterface : RecyclerView.Adapter<HeaderInterface.SearchHead
             binding.searchResultLayout.startAnimation(fadeOutAnimation())
             binding.searchHistoryList.startAnimation(fadeInAnimation())
             binding.searchResultLayout.visibility = View.GONE
-            binding.searchHistoryList.visibility = View.VISIBLE
+            binding.searchHistoryList.visibility =
+                if (PrefManager.getVal<Boolean>(PrefName.Incognito)) View.GONE else View.VISIBLE
+            updateClearHistoryVisibility()
             binding.searchByImage.visibility = View.VISIBLE
         } else {
             if (binding.searchResultLayout.visibility != View.VISIBLE) {
@@ -57,7 +71,7 @@ abstract class HeaderInterface : RecyclerView.Adapter<HeaderInterface.SearchHead
 
     protected fun updateClearHistoryVisibility() {
         binding.clearHistory.visibility =
-            if (searchHistoryAdapter.itemCount > 0) View.VISIBLE else View.GONE
+            if (binding.searchHistoryList.visibility == View.VISIBLE && searchHistoryAdapter.itemCount > 0) View.VISIBLE else View.GONE
     }
 
     fun addHistory() {

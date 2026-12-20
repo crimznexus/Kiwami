@@ -1,0 +1,4 @@
+<resources>
+    <string name="reset_search_filters">Reset search filters</string>
+    <string name="filter_by_country">Filter by country of origin</string>
+</resources>

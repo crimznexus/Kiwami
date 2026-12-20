@@ -9,35 +9,76 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.InputStream
+import java.io.ByteArrayOutputStream
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ImageSearchViewModel : ViewModel() {
     val searchResultLiveData: MutableLiveData<SearchResult> = MutableLiveData()
 
     private val url = "https://api.trace.moe/search?cutBorders&anilistInfo"
 
-    suspend fun analyzeImage(inputStream: InputStream) {
-        val requestBody = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart(
-                "image",
-                "image.jpg",
-                inputStream.readBytes().toRequestBody("image/jpeg".toMediaType())
-            )
-            .build()
+    enum class Status { LOADING, ERROR, EMPTY, READY }
+    val status = MutableLiveData<Status>()
+    private var selected: Uri? = null
+    private var job: Job? = null
 
-        val res = try {
-            client.post(url, requestBody = requestBody).parsed<SearchResult>()
-        } catch (e: Exception) {
-            SearchResult(error = e.message)
+    fun analyzeImage(resolver: ContentResolver, uri: Uri? = selected) {
+        if (uri == null) return
+        selected = uri
+        job?.cancel()
+        status.value = Status.LOADING
+        job = viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val request = MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart("image", "image.jpg",
+                            sampledJpeg(resolver, uri).toRequestBody("image/jpeg".toMediaType()))
+                        .build()
+                    client.post(url, requestBody = request).parsed<SearchResult>()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (result?.result == null || !result.error.isNullOrBlank()) {
+                status.value = Status.ERROR
+            } else {
+                searchResultLiveData.value = result
+                status.value = if (result.result.isEmpty()) Status.EMPTY else Status.READY
+            }
         }
-        searchResultLiveData.postValue(res)
     }
 
-    fun clearResults() {
-        searchResultLiveData.postValue(SearchResult())
+    private fun sampledJpeg(resolver: ContentResolver, uri: Uri): ByteArray {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        require(opts.outWidth > 0 && opts.outHeight > 0)
+        opts.inJustDecodeBounds = false
+        opts.inSampleSize = 1
+        val longest = maxOf(opts.outWidth, opts.outHeight)
+        while (longest / opts.inSampleSize > 1600) opts.inSampleSize *= 2
+        val bitmap = requireNotNull(resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        })
+        return try {
+            val out = ByteArrayOutputStream()
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out))
+            out.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
     }
-
     @Serializable
     data class SearchResult(
         val frameCount: Long? = null,

@@ -27,6 +27,7 @@ class ReaderSettingsDialogFragment : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         val activity = requireActivity() as MangaReaderActivity
         val settings = activity.defaultSettings
+        activity.bindDeleteAfterReading(binding.deleteAfterReading)
 
         binding.readerDirectionText.text =
             resources.getStringArray(R.array.manga_directions)[settings.direction.ordinal]

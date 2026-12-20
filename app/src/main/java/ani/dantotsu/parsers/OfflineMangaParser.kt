@@ -1,5 +1,8 @@
 package ani.dantotsu.parsers
 
+import ani.dantotsu.download.manga.isPublishedPage
+import ani.dantotsu.download.manga.pageNameOrder
+
 import android.app.Application
 import ani.dantotsu.download.DownloadCompat.Companion.loadChaptersCompat
 import ani.dantotsu.download.DownloadCompat.Companion.loadImagesCompat
@@ -10,7 +13,6 @@ import ani.dantotsu.download.manga.MangaDownloaderService
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
-import ani.dantotsu.util.Logger
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import me.xdrop.fuzzywuzzy.FuzzySearch
@@ -59,31 +61,16 @@ class OfflineMangaParser : MangaParser() {
         val title = chapterLink.split("/").first()
         val chapter = chapterLink.split("/").last()
         val directory = getSubDirectory(context, MediaType.MANGA, false, title, chapter)
-        val images = mutableListOf<MangaImage>()
-        val imageNumberRegex = Regex("""(\d+)\.jpg$""")
-        if (directory?.exists() == true) {
-            directory.listFiles().forEach {
-                // Dot-files are bookkeeping (e.g. the page enhancer's marker), not pages.
-                if (it.isFile && it.name?.startsWith(".") == false) {
-                    val image = MangaImage(it.uri.toString(), false, null)
-                    images.add(image)
-                }
+        // SAF document URIs can be opaque. Order pages using their display names.
+        val images = directory?.listFiles().orEmpty()
+            .mapNotNull { file ->
+                val name = file.name ?: return@mapNotNull null
+                if (isPublishedPage(name) && file.isFile) name to file.uri else null
             }
-            for (image in images) {
-                Logger.log("imageNumber: ${image.url.url}")
-            }
-        }
-        return if (images.isNotEmpty()) {
-            images.sortBy { image ->
-                val matchResult = imageNumberRegex.find(image.url.url)
-                matchResult?.groups?.get(1)?.value?.toIntOrNull() ?: Int.MAX_VALUE
-            }
-            images
-        } else {
-            loadImagesCompat(chapterLink, sChapter)
-        }
+            .sortedWith(compareBy(pageNameOrder) { it.first })
+            .map { MangaImage(it.second.toString(), false, null) }
+        return images.ifEmpty { loadImagesCompat(chapterLink, sChapter) }
     }
-
     override suspend fun autoSearch(mediaObj: Media): ShowResponse? {
         val title = mediaObj.mainName().findValidName()
         val entry = downloadManager.mangaDownloadedTypes.firstOrNull {

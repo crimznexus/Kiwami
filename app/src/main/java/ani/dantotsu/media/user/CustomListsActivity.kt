@@ -1,5 +1,6 @@
 package ani.dantotsu.media.user
 
+import ani.dantotsu.connections.anilist.CustomListStore
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -72,23 +73,43 @@ class CustomListsActivity : AppCompatActivity() {
         binding.customListsRecycler.layoutManager = LinearLayoutManager(this)
         binding.customListsRecycler.adapter = adapter
 
+    }
+
+    override fun onResume() {
+        super.onResume()
         loadRows()
     }
 
     private fun listNames(): List<String> =
         (if (anime) Anilist.animeCustomLists else Anilist.mangaCustomLists) ?: emptyList()
 
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     private fun loadRows() {
+        loadJob?.cancel()
+        binding.customListsCreate.isEnabled = false
         binding.customListsProgress.isVisible = true
         binding.customListsRecycler.isVisible = false
         binding.customListsEmpty.isVisible = false
-        lifecycleScope.launch {
+        loadJob = lifecycleScope.launch {
             // One MediaListCollection fetch supplies entries and covers for every list.
             val collection = withContext(Dispatchers.IO) {
                 runCatching {
-                    Anilist.query.getMediaLists(anime, Anilist.userid ?: 0)
+                    Anilist.query.getMediaLists(anime, checkNotNull(Anilist.userid), requireSuccess = true)
                 }.getOrNull()
-            } ?: emptyMap()
+            }
+            binding.customListsProgress.isVisible = false
+            if (collection == null) {
+                binding.customListsEmpty.apply {
+                    setText(R.string.custom_list_load_failed)
+                    setOnClickListener { loadRows() }
+                    isVisible = true
+                }
+                return@launch
+            }
+            binding.customListsCreate.isEnabled = true
+            binding.customListsEmpty.setText(R.string.no_custom_lists)
+            binding.customListsEmpty.setOnClickListener(null)
             rows.clear()
             listNames().forEach { name ->
                 rows.add(ListRow(name, collection[name] ?: arrayListOf()))
@@ -115,7 +136,7 @@ class CustomListsActivity : AppCompatActivity() {
             setPosButton(getString(R.string.ok)) {
                 val name = input.text.toString().trim()
                 when {
-                    name.isEmpty() -> {}
+                    name.isEmpty() -> snackString(getString(R.string.invalid_custom_list_names))
                     rows.any { it.name.equals(name, ignoreCase = true) } ->
                         snackString(getString(R.string.list_already_exists))
 
@@ -129,16 +150,7 @@ class CustomListsActivity : AppCompatActivity() {
 
     private fun createList(name: String) {
         lifecycleScope.launch {
-            val newLists = listNames() + name
-            val ok = withContext(Dispatchers.IO) {
-                Anilist.mutation.updateCustomLists(
-                    animeCustomLists = if (anime) newLists else null,
-                    mangaCustomLists = if (anime) null else newLists
-                )
-            }
-            if (ok) {
-                if (anime) Anilist.animeCustomLists = newLists
-                else Anilist.mangaCustomLists = newLists
+            if (CustomListStore.create(anime, name)) {
                 rows.add(ListRow(name, arrayListOf()))
                 adapter.notifyItemInserted(rows.size - 1)
                 updateEmptyState()
@@ -154,18 +166,12 @@ class CustomListsActivity : AppCompatActivity() {
             setMessage(getString(R.string.delete_list_desc, row.name))
             setPosButton(getString(R.string.delete)) {
                 lifecycleScope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        Anilist.mutation.deleteCustomList(
-                            row.name,
-                            if (anime) "ANIME" else "MANGA"
-                        )
-                    }
-                    if (ok) {
-                        val remaining = listNames().filter { it != row.name }
-                        if (anime) Anilist.animeCustomLists = remaining
-                        else Anilist.mangaCustomLists = remaining
-                        rows.removeAt(position)
-                        adapter.notifyItemRemoved(position)
+                    if (CustomListStore.delete(anime, row.name)) {
+                        val current = rows.indexOfFirst { it.name == row.name }
+                        if (current >= 0) {
+                            rows.removeAt(current)
+                            adapter.notifyItemRemoved(current)
+                        }
                         updateEmptyState()
                         snackString(getString(R.string.list_deleted))
                     } else snackString(getString(R.string.list_delete_failed))

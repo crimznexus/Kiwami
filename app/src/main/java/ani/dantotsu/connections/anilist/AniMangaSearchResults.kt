@@ -16,6 +16,13 @@ interface SearchResults<T> {
     var hasNextPage: Boolean
 }
 
+internal fun SearchResults<*>.resetPage(clearText: Boolean) {
+    if (clearText) search = null
+    page = 1
+    hasNextPage = false
+    results.clear()
+}
+
 data class AniMangaSearchResults(
     val type: String,
     var isAdult: Boolean,

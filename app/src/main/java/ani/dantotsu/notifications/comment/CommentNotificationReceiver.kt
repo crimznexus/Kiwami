@@ -4,13 +4,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import ani.dantotsu.util.Logger
-import kotlinx.coroutines.runBlocking
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 
 class CommentNotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         Logger.log("CommentNotificationReceiver: onReceive")
-        runBlocking {
-            CommentNotificationTask().execute(context)
-        }
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            CommentNotificationWorker.WORK_NAME + ".alarm",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<CommentNotificationWorker>().build()
+        )
     }
 }

@@ -28,6 +28,7 @@ import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.load.resource.bitmap.BitmapTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.api.get
 import java.io.File
@@ -37,7 +38,7 @@ abstract class BaseImageAdapter(
     chapter: MangaChapter
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     val settings = activity.defaultSettings
-    private val chapterImages = chapter.images()
+    private val chapterImages = chapter.images().toList()
     var images = chapterImages
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
@@ -49,6 +50,19 @@ abstract class BaseImageAdapter(
             chapterImages
         }
         super.onAttachedToRecyclerView(recyclerView)
+    }
+
+    private val jobs = mutableMapOf<RecyclerView.ViewHolder, kotlinx.coroutines.Job>()
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        jobs.remove(holder)?.cancel()
+        super.onViewRecycled(holder)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -113,18 +127,32 @@ abstract class BaseImageAdapter(
                 }
                 setOnLongClickListener {
                     val pos = holder.bindingAdapterPosition
-                    val image = images.getOrNull(pos) ?: return@setOnLongClickListener false
-                    activity.onImageLongClicked(pos, image, null) { dialog ->
-                        activity.lifecycleScope.launch {
-                            loadImage(pos, view)
-                        }
+                    if (pos != position) return@setOnLongClickListener false
+                    val first = if (this@BaseImageAdapter is DualPageAdapter) pos * 2 else pos
+                    val image = images.getOrNull(first) ?: return@setOnLongClickListener false
+                    val other = if (this@BaseImageAdapter is DualPageAdapter) images.getOrNull(first + 1) else null
+                    activity.onImageLongClicked(first, image, other) { dialog ->
+                        if (holder.bindingAdapterPosition == position) notifyItemChanged(position)
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         dialog.dismiss()
                     }
                 }
             }
         }
-        activity.lifecycleScope.launch { loadImage(holder.bindingAdapterPosition, view) }
+        jobs.remove(holder)?.cancel()
+        val retry = view.findViewById<View>(R.id.pageRetry)
+        val progress = view.findViewById<View>(R.id.imgProgProgress)
+        retry.visibility = View.GONE
+        progress.visibility = View.VISIBLE
+        retry.setOnClickListener {
+            if (holder.bindingAdapterPosition == position) notifyItemChanged(position)
+        }
+        jobs[holder] = activity.lifecycleScope.launch {
+            val success = loadImage(position, view)
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive) return@launch
+            progress.visibility = View.GONE
+            retry.visibility = if (success) View.GONE else View.VISIBLE
+        }
     }
 
     abstract fun isZoomed(): Boolean

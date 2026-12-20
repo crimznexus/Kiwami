@@ -1,5 +1,6 @@
 package ani.dantotsu.media
 
+import ani.dantotsu.connections.anilist.CustomListStore
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -102,7 +103,7 @@ class AddToListBottomSheet : BottomSheetDialogFragment() {
             setPosButton(getString(R.string.ok)) {
                 val name = input.text.toString().trim()
                 when {
-                    name.isEmpty() -> {}
+                    name.isEmpty() -> snackString(getString(R.string.invalid_custom_list_names))
                     membership.keys.any { it.equals(name, ignoreCase = true) } ->
                         snackString(getString(R.string.list_already_exists))
 
@@ -116,16 +117,7 @@ class AddToListBottomSheet : BottomSheetDialogFragment() {
 
     private fun createList(name: String) {
         viewLifecycleOwner.lifecycleScope.launch {
-            val newLists = membership.keys.toList() + name
-            val ok = withContext(Dispatchers.IO) {
-                Anilist.mutation.updateCustomLists(
-                    animeCustomLists = if (isAnime) newLists else null,
-                    mangaCustomLists = if (isAnime) null else newLists
-                )
-            }
-            if (ok) {
-                if (isAnime) Anilist.animeCustomLists = newLists
-                else Anilist.mangaCustomLists = newLists
+            if (CustomListStore.create(isAnime, name)) {
                 // A list created from this sheet is presumably where the user wants the
                 // media, so it starts checked.
                 membership[name] = true

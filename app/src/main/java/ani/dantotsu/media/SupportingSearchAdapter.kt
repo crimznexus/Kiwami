@@ -17,10 +17,6 @@ import ani.dantotsu.connections.anilist.AnilistSearch.SearchType.Companion.toAni
 import ani.dantotsu.connections.anilist.SearchResults
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class SupportingSearchAdapter(private val activity: SearchActivity, private val type: SearchType) :
     HeaderInterface() {
@@ -29,10 +25,7 @@ class SupportingSearchAdapter(private val activity: SearchActivity, private val 
     override fun onBindViewHolder(holder: SearchHeaderViewHolder, position: Int) {
         binding = holder.binding
 
-        searchHistoryAdapter = SearchHistoryAdapter(type) {
-            binding.searchBarText.setText(it)
-            binding.searchBarText.setSelection(it.length)
-        }
+        bindHistory(type, activity)
         binding.searchHistoryList.layoutManager = LinearLayoutManager(binding.root.context)
         binding.searchHistoryList.adapter = searchHistoryAdapter
 
@@ -85,7 +78,7 @@ class SupportingSearchAdapter(private val activity: SearchActivity, private val 
             it.visibility = View.GONE
             searchHistoryAdapter.clearHistory()
         }
-        updateClearHistoryVisibility()
+        setHistoryVisibility(binding.searchBarText.text.isNullOrBlank() && activity.model.state.value == ani.dantotsu.connections.anilist.AnilistSearch.State.IDLE)
         fun searchTitle() {
             val searchText = binding.searchBarText.text.toString().takeIf { it.isNotEmpty() }
 
@@ -109,12 +102,7 @@ class SupportingSearchAdapter(private val activity: SearchActivity, private val 
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
                 if (s.toString().isBlank()) {
                     activity.emptyMediaAdapter()
-                    CoroutineScope(Dispatchers.IO).launch {
-                        delay(200)
-                        activity.runOnUiThread {
-                            setHistoryVisibility(true)
-                        }
-                    }
+                    setHistoryVisibility(true)
                 } else {
                     setHistoryVisibility(false)
                     searchTitle()

@@ -6,7 +6,6 @@ import android.graphics.drawable.Drawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -22,7 +21,6 @@ import ani.dantotsu.R
 import ani.dantotsu.connections.anilist.Anilist
 import ani.dantotsu.connections.anilist.AnilistSearch.SearchType
 import ani.dantotsu.databinding.ItemChipBinding
-import ani.dantotsu.openLinkInBrowser
 import ani.dantotsu.others.imagesearch.ImageSearchActivity
 import ani.dantotsu.settings.AdultContent
 import ani.dantotsu.settings.saving.PrefManager
@@ -30,10 +28,6 @@ import ani.dantotsu.settings.saving.PrefName
 import com.google.android.material.checkbox.MaterialCheckBox.STATE_CHECKED
 import com.google.android.material.checkbox.MaterialCheckBox.STATE_INDETERMINATE
 import com.google.android.material.checkbox.MaterialCheckBox.STATE_UNCHECKED
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class SearchAdapter(private val activity: SearchActivity, private val type: SearchType) :
     HeaderInterface() {
@@ -56,10 +50,7 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
     override fun onBindViewHolder(holder: SearchHeaderViewHolder, position: Int) {
         binding = holder.binding
 
-        searchHistoryAdapter = SearchHistoryAdapter(type) {
-            binding.searchBarText.setText(it)
-            binding.searchBarText.setSelection(it.length)
-        }
+        bindHistory(type, activity)
         binding.searchHistoryList.layoutManager = LinearLayoutManager(binding.root.context)
         binding.searchHistoryList.adapter = searchHistoryAdapter
 
@@ -96,6 +87,7 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
         binding.searchBarText.removeTextChangedListener(textWatcher)
         binding.searchBarText.setText(activity.aniMangaResult.search)
 
+        binding.searchAdultCheck.setOnCheckedChangeListener(null)
         binding.searchAdultCheck.isChecked = adult
         binding.searchList.isChecked = listOnly == true
 
@@ -179,16 +171,13 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
             it.visibility = View.GONE
             searchHistoryAdapter.clearHistory()
         }
-        updateClearHistoryVisibility()
+        setHistoryVisibility(binding.searchBarText.text.isNullOrBlank() && activity.model.state.value == ani.dantotsu.connections.anilist.AnilistSearch.State.IDLE)
         fun searchTitle() {
             activity.aniMangaResult.apply {
                 search =
                     if (binding.searchBarText.text.toString() != "") binding.searchBarText.text.toString() else null
                 onList = listOnly
                 isAdult = adult
-            }
-            if (binding.searchBarText.text.toString().equals("hentai", true)) {
-                openLinkInBrowser("https://www.youtube.com/watch?v=GgJrEOo0QoA")
             }
             activity.search()
         }
@@ -201,12 +190,7 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
                 if (s.toString().isBlank()) {
                     activity.emptyMediaAdapter()
-                    CoroutineScope(Dispatchers.IO).launch {
-                        delay(200)
-                        activity.runOnUiThread {
-                            setHistoryVisibility(true)
-                        }
-                    }
+                    setHistoryVisibility(true)
                 } else {
                     setHistoryVisibility(false)
                     searchTitle()
@@ -261,20 +245,18 @@ class SearchAdapter(private val activity: SearchActivity, private val type: Sear
                     false -> STATE_INDETERMINATE
                 }
 
-                addOnCheckedStateChangedListener { _, state ->
-                    listOnly = when (state) {
-                        STATE_CHECKED -> true
-                        STATE_INDETERMINATE -> false
-                        STATE_UNCHECKED -> null
-                        else -> null
+                setOnClickListener {
+                    listOnly = when (listOnly) {
+                        null -> true
+                        true -> false
+                        false -> null
                     }
-                }
-
-                setOnTouchListener { _, event ->
-                    (event.actionMasked == MotionEvent.ACTION_DOWN).also {
-                        if (it) checkedState = (checkedState + 1) % 3
-                        searchTitle()
+                    checkedState = when (listOnly) {
+                        null -> STATE_UNCHECKED
+                        true -> STATE_CHECKED
+                        false -> STATE_INDETERMINATE
                     }
+                    searchTitle()
                 }
             } else visibility = View.GONE
         }

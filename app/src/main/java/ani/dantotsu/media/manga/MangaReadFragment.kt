@@ -182,6 +182,17 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
             }
         })
         observeEnhanceProgress()
+        viewLifecycleOwner.lifecycleScope.launch {
+            downloadManager.finishedRemovals.collect { (id, key) ->
+                if (::media.isInitialized && ::chapterAdapter.isInitialized && media.id == id) {
+                    media.manga?.chapters?.get(key)?.let {
+                        chapterAdapter.deleteDownload(it)
+                        it.discardDownloadedPages()
+                    }
+                    refreshOfflineChapters()
+                }
+            }
+        }
         model.scrolledToTop.observe(viewLifecycleOwner) {
             if (it) binding.mediaSourceRecycler.scrollToPosition(0)
         }
@@ -227,7 +238,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                                 OfflineMode.isOffline(binding.root.context)
                             if (isDownload || offline) media.selected!!.sourceIndex =
                                 model.mangaReadSources!!.list.lastIndex
-                            model.loadMangaChapters(media, media.selected!!.sourceIndex)
+                            model.loadMangaChapters(media, media.selected!!.sourceIndex, isDownload, activity?.intent?.getStringExtra("downloadFolder"))
                         }
                         var previousNames = model.mangaReadSources!!.names
                         viewLifecycleOwner.lifecycleScope.launch {
@@ -359,6 +370,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
 
         // Auto download: per-media ahead count, applied immediately (no save button).
         val ranges = listOf(1, 5, 10, 25)
+        MangaAutoDownloader.bindDeleteAfterReading(sheetBinding.deleteAfterReading, media.id)
         val current = MangaAutoDownloader.aheadCount(media.id)
         sheetBinding.autoDownloadSwitch.isChecked = current > 0
         sheetBinding.autoDownloadRangeContainer.isVisible = current > 0
@@ -488,7 +500,16 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
     }
 
     fun loadChapters(i: Int, invalidate: Boolean) {
-        lifecycleScope.launch(Dispatchers.IO) { model.loadMangaChapters(media, i, invalidate) }
+        val folder = activity?.intent?.getStringExtra("downloadFolder")
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            model.loadMangaChapters(media, i, invalidate, folder)
+        }
+    }
+
+    private fun refreshOfflineChapters() {
+        if (!loaded || view == null) return
+        val index = media.selected?.sourceIndex ?: return
+        if (model.mangaReadSources?.get(index) is OfflineMangaParser) loadChapters(index, true)
     }
 
     fun onIconPressed(viewType: Int, rev: Boolean) {
@@ -615,7 +636,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                             // Create a download task
                             val downloadTask = MangaDownloaderService.DownloadTask(
                                 title = media.mainName(),
-                                chapter = chapter.title!!,
+                                chapter = chapter.title ?: chapter.number,
                                 scanlator = chapter.scanlator ?: "Unknown",
                                 imageData = images,
                                 sourceMedia = media,
@@ -794,31 +815,24 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
         downloadManager.removeDownload(
             DownloadedType(
                 media.mainName(),
-                i.number,
+                i.title ?: i.number,
                 MediaType.MANGA
             )
         ) {
             chapterAdapter.deleteDownload(i)
+            refreshOfflineChapters()
         }
     }
 
     fun onMangaChapterStopDownloadClick(i: MangaChapter) {
         val cancelIntent = Intent().apply {
             action = MangaDownloaderService.ACTION_CANCEL_DOWNLOAD
-            putExtra(MangaDownloaderService.EXTRA_CHAPTER, i)
+            putExtra(MangaDownloaderService.EXTRA_CHAPTER, i.title ?: i.number)
         }
         requireContext().sendBroadcast(cancelIntent)
 
-        // Remove the download from the manager and update the UI
-        downloadManager.removeDownload(
-            DownloadedType(
-                media.mainName(),
-                i.number,
-                MediaType.MANGA
-            )
-        ) {
-            chapterAdapter.purgeDownload(i.uniqueNumber())
-        }
+        // The service owns staging files. Cancelling must preserve a published copy.
+        chapterAdapter.purgeDownload(i.uniqueNumber())
     }
 
     private val downloadStatusReceiver = object : BroadcastReceiver() {
@@ -833,6 +847,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
                 ACTION_DOWNLOAD_FINISHED -> {
                     val chapterNumber = intent.getStringExtra(EXTRA_CHAPTER_NUMBER)
                     chapterNumber?.let { chapterAdapter.stopDownload(it) }
+                    refreshOfflineChapters()
                 }
 
                 ACTION_DOWNLOAD_FAILED -> {
@@ -893,6 +908,7 @@ open class MangaReadFragment : Fragment(), ScanlatorSelectionListener {
     private var state: Parcelable? = null
     override fun onResume() {
         super.onResume()
+        refreshOfflineChapters()
         binding.mediaInfoProgressBar.visibility = progress
         binding.mediaSourceRecycler.layoutManager?.onRestoreInstanceState(state)
 

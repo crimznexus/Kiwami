@@ -2,6 +2,7 @@ package ani.dantotsu.media
 
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.sync.withLock
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -283,11 +284,14 @@ class MediaDetailsViewModel : ViewModel() {
     fun getMangaChapters(): LiveData<MutableMap<Int, MutableMap<String, MangaChapter>>> =
         mangaChapters
 
-    suspend fun loadMangaChapters(media: Media, i: Int, invalidate: Boolean = false) {
+    suspend fun loadMangaChapters(media: Media, i: Int, invalidate: Boolean = false, folder: String? = null) {
         Logger.log("Loading Manga Chapters : $mangaLoaded")
         if (!mangaLoaded.containsKey(i) || invalidate) tryWithSuspend {
             mangaLoaded[i] =
-                mangaReadSources?.loadChaptersFromMedia(i, media) ?: return@tryWithSuspend
+                (if (folder != null && mangaReadSources?.get(i) is OfflineMangaParser) {
+                    mangaReadSources?.loadChapters(i, ShowResponse(folder, folder, folder))
+                } else mangaReadSources?.loadChaptersFromMedia(i, media))
+                    ?: return@tryWithSuspend
         }
         mangaChapters.postValue(mangaLoaded)
     }
@@ -302,6 +306,8 @@ class MediaDetailsViewModel : ViewModel() {
 
     private val mangaChapter = MutableLiveData<MangaChapter?>(null)
     fun getMangaChapter(): LiveData<MangaChapter?> = mangaChapter
+    private val chapterLoad = kotlinx.coroutines.sync.Mutex()
+
     suspend fun loadMangaChapterImages(
         chapter: MangaChapter,
         selected: Selected,
@@ -309,16 +315,19 @@ class MediaDetailsViewModel : ViewModel() {
         media: Media? = null
     ): Boolean {
 
-        return tryWithSuspend(true) {
-            chapter.addImages(
-                media?.let { downloadedImages(it, chapter) }
-                    ?: mangaReadSources?.get(selected.sourceIndex)
-                        ?.loadImages(chapter.link, chapter.sChapter)
-                    ?: return@tryWithSuspend false
-            )
+        return chapterLoad.withLock {
+            if (chapter.images().isEmpty()) {
+                val pages = tryWithSuspend(true) {
+                    media?.let { downloadedImages(it, chapter) }
+                        ?: mangaReadSources?.get(selected.sourceIndex)
+                            ?.loadImages(chapter.link, chapter.sChapter)
+                }
+                if (pages.isNullOrEmpty()) return@withLock false
+                chapter.addImages(pages)
+            }
             if (post) mangaChapter.postValue(chapter)
             true
-        } ?: false
+        }
     }
 
     /**

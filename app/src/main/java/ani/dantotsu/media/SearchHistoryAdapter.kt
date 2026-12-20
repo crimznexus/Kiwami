@@ -21,10 +21,16 @@ data class SearchHistory(val search: String, val time: Long) : Serializable {
     }
 }
 
-class SearchHistoryAdapter(type: SearchType, private val searchClicked: (String) -> Unit) :
+class SearchHistoryAdapter(type: SearchType, owner: androidx.lifecycle.LifecycleOwner, private val searchClicked: (String) -> Unit) :
     ListAdapter<String, SearchHistoryAdapter.SearchHistoryViewHolder>(
         DIFF_CALLBACK_INSTALLED
     ) {
+    var onHistoryChanged: (() -> Unit)? = null
+
+    override fun onCurrentListChanged(previousList: List<String>, currentList: List<String>) {
+        onHistoryChanged?.invoke()
+    }
+
     private var searchHistoryLiveData: SharedPreferenceClassLiveData<List<SearchHistory>>? = null
     private var searchHistory: MutableList<SearchHistory>? = null
     private var historyType: PrefName = when (type) {
@@ -42,7 +48,7 @@ class SearchHistoryAdapter(type: SearchType, private val searchClicked: (String)
     init {
         searchHistoryLiveData =
             PrefManager.getLiveVal(historyType, mutableListOf<SearchHistory>()).asLiveClass()
-        searchHistoryLiveData?.observeForever { data ->
+        searchHistoryLiveData?.observe(owner) { data ->
             searchHistory = data.toMutableList()
             submitList(searchHistory?.sorted())
         }
@@ -62,9 +68,7 @@ class SearchHistoryAdapter(type: SearchType, private val searchClicked: (String)
         if (PrefManager.getVal(PrefName.Incognito)) return
         searchHistory?.add(SearchHistory(item, System.currentTimeMillis()))
         if ((searchHistory?.size ?: 0) > maxSize) {
-            searchHistory?.removeAt(
-                searchHistory?.sorted()?.lastIndex ?: 0
-            )
+            searchHistory?.minByOrNull { it.time }?.let { oldest -> searchHistory?.remove(oldest) }
         }
         submitList(searchHistory?.sorted())
         PrefManager.setVal(historyType, searchHistory)

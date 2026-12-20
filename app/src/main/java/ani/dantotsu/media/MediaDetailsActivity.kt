@@ -63,7 +63,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import ani.dantotsu.widgets.LiquidGlassBottomBar
 import kotlin.math.abs
@@ -87,22 +86,27 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        var media: Media = intent.getSerialized("media") ?: mediaSingleton ?: emptyMedia()
+        launcher = LauncherWrapper(this, ActivityResultContracts.OpenDocumentTree())
         val id = intent.getIntExtra("mediaId", -1)
-        if (id != -1) {
-            runBlocking {
-                withContext(Dispatchers.IO) {
-                    media = Anilist.query.getMedia(id, false) ?: emptyMedia()
-                }
-            }
+        if (id == -1) {
+            showDetails(intent.getSerialized<Media>("media") ?: mediaSingleton ?: emptyMedia())
+            return
         }
+        setContentView(android.widget.ProgressBar(this))
+        lifecycleScope.launch {
+            val fetched = withContext(Dispatchers.IO) { Anilist.query.getMedia(id, false) }
+            if (!isFinishing) showDetails(fetched ?: emptyMedia())
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showDetails(initial: Media) {
+        var media = initial
         if (media.name == "No media found") {
             snackString(media.name)
             onBackPressedDispatcher.onBackPressed()
             return
         }
-        val contract = ActivityResultContracts.OpenDocumentTree()
-        launcher = LauncherWrapper(this, contract)
 
         mediaSingleton = null
         ThemeManager(this).applyTheme(MediaSingleton.bitmap)
@@ -499,6 +503,7 @@ class MediaDetailsActivity : AppCompatActivity(), AppBarLayout.OnOffsetChangedLi
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (!::navBar.isInitialized) return
         val rightMargin = if (resources.configuration.orientation ==
             Configuration.ORIENTATION_LANDSCAPE
         ) navBarHeight else 0

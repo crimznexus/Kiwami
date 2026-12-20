@@ -77,6 +77,14 @@
             android:visibility="visible"
             tools:visibility="gone" />
 
+        <Button
+            android:id="@+id/lookupStatus"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:accessibilityLiveRegion="polite"
+            android:visibility="gone" />
         <ani.dantotsu.FadingEdgeRecyclerView
             android:id="@+id/searchRecyclerView"
             android:layout_width="match_parent"

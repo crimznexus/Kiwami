@@ -31,24 +31,8 @@ class ImageSearchActivity : AppCompatActivity() {
 
     private val imageSelectionLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-            uri?.let { imageUri ->
-                val contentResolver = applicationContext.contentResolver
-                lifecycleScope.launch(Dispatchers.IO) {
-                    withContext(Dispatchers.Main) {
-                        binding.progressBar.visibility = View.VISIBLE
-                    }
-                    val inputStream = contentResolver.openInputStream(imageUri)
-
-                    if (inputStream != null) viewModel.analyzeImage(inputStream)
-                    else toast(getString(R.string.error_loading_image))
-
-                    withContext(Dispatchers.Main) {
-                        binding.progressBar.visibility = View.GONE
-                    }
-                }
-            }
+            uri?.let { viewModel.analyzeImage(applicationContext.contentResolver, it) }
         }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -60,13 +44,27 @@ class ImageSearchActivity : AppCompatActivity() {
             bottomMargin = navBarHeight
         }
         binding.uploadImage.setOnClickListener {
-            viewModel.clearResults()
+
             imageSelectionLauncher.launch("image/*")
         }
         binding.imageSearchTitle.setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
 
+        binding.lookupStatus.setOnClickListener {
+            viewModel.analyzeImage(applicationContext.contentResolver)
+        }
+        viewModel.status.observe(this) { state ->
+            val failed = state == ImageSearchViewModel.Status.ERROR
+            val empty = state == ImageSearchViewModel.Status.EMPTY
+            binding.progressBar.visibility =
+                if (state == ImageSearchViewModel.Status.LOADING) View.VISIBLE else View.GONE
+            binding.lookupStatus.apply {
+                setText(if (failed) R.string.image_lookup_retry else R.string.lookup_empty)
+                isClickable = failed
+                visibility = if (failed || empty) View.VISIBLE else View.GONE
+            }
+        }
         viewModel.searchResultLiveData.observe(this) { result ->
             result?.let { displayResult(it) }
         }

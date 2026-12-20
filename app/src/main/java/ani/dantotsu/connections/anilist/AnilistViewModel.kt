@@ -5,6 +5,11 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.BuildConfig
 import ani.dantotsu.R
@@ -354,200 +359,100 @@ class AnilistSearch : ViewModel() {
         }
     }
 
-    var searched = false
     var notSet = true
     lateinit var aniMangaSearchResults: AniMangaSearchResults
-    private val aniMangaResult: MutableLiveData<AniMangaSearchResults?> =
-        MutableLiveData<AniMangaSearchResults?>(null)
-
     lateinit var characterSearchResults: CharacterSearchResults
-    private val characterResult: MutableLiveData<CharacterSearchResults?> =
-        MutableLiveData<CharacterSearchResults?>(null)
-
     lateinit var studioSearchResults: StudioSearchResults
-    private val studioResult: MutableLiveData<StudioSearchResults?> =
-        MutableLiveData<StudioSearchResults?>(null)
-
     lateinit var staffSearchResults: StaffSearchResults
-    private val staffResult: MutableLiveData<StaffSearchResults?> =
-        MutableLiveData<StaffSearchResults?>(null)
-
     lateinit var userSearchResults: UserSearchResults
-    private val userResult: MutableLiveData<UserSearchResults?> =
-        MutableLiveData<UserSearchResults?>(null)
 
-    fun <T> getSearch(type: SearchType): MutableLiveData<T?> {
-        return when (type) {
-            SearchType.ANIME, SearchType.MANGA -> aniMangaResult as MutableLiveData<T?>
-            SearchType.CHARACTER -> characterResult as MutableLiveData<T?>
-            SearchType.STUDIO -> studioResult as MutableLiveData<T?>
-            SearchType.STAFF -> staffResult as MutableLiveData<T?>
-            SearchType.USER -> userResult as MutableLiveData<T?>
-        }
+    enum class State { IDLE, LOADING, RESULTS, EMPTY, FAILED }
+    private val status = MutableLiveData(State.IDLE)
+    val state: LiveData<State> = status
+    private var active: Job? = null
+
+    private fun results(type: SearchType): SearchResults<*> = when (type) {
+        SearchType.ANIME, SearchType.MANGA -> aniMangaSearchResults
+        SearchType.CHARACTER -> characterSearchResults
+        SearchType.STUDIO -> studioSearchResults
+        SearchType.STAFF -> staffSearchResults
+        SearchType.USER -> userSearchResults
     }
 
-    suspend fun loadSearch(type: SearchType) {
-        when (type) {
-            SearchType.ANIME, SearchType.MANGA -> loadAniMangaSearch(aniMangaSearchResults)
-            SearchType.CHARACTER -> loadCharacterSearch(characterSearchResults)
-            SearchType.STUDIO -> loadStudiosSearch(studioSearchResults)
-            SearchType.STAFF -> loadStaffSearch(staffSearchResults)
-            SearchType.USER -> loadUserSearch(userSearchResults)
-        }
+    fun reset(type: SearchType, clearText: Boolean = true) {
+        active?.cancel()
+        results(type).resetPage(clearText)
+        status.value = State.IDLE
     }
 
-    suspend fun loadNextPage(type: SearchType) {
-        when (type) {
-            SearchType.ANIME, SearchType.MANGA -> loadNextAniMangaPage(aniMangaSearchResults)
-            SearchType.CHARACTER -> loadNextCharacterPage(characterSearchResults)
-            SearchType.STUDIO -> loadNextStudiosPage(studioSearchResults)
-            SearchType.STAFF -> loadNextStaffPage(staffSearchResults)
-            SearchType.USER -> loadNextUserPage(userSearchResults)
-        }
+    fun search(type: SearchType) {
+        reset(type, clearText = false)
+        request(type, 1, debounce = true)
     }
 
-    fun hasNextPage(type: SearchType): Boolean {
-        return when (type) {
-            SearchType.ANIME, SearchType.MANGA -> aniMangaSearchResults.hasNextPage
-            SearchType.CHARACTER -> characterSearchResults.hasNextPage
-            SearchType.STUDIO -> studioSearchResults.hasNextPage
-            SearchType.STAFF -> staffSearchResults.hasNextPage
-            SearchType.USER -> userSearchResults.hasNextPage
-        }
+    fun next(type: SearchType) {
+        val current = results(type)
+        if (status.value == State.RESULTS && current.hasNextPage) request(type, current.page + 1)
     }
 
-    fun resultsIsNotEmpty(type: SearchType): Boolean {
-        return when (type) {
-            SearchType.ANIME, SearchType.MANGA -> aniMangaSearchResults.results.isNotEmpty()
-            SearchType.CHARACTER -> characterSearchResults.results.isNotEmpty()
-            SearchType.STUDIO -> studioSearchResults.results.isNotEmpty()
-            SearchType.STAFF -> staffSearchResults.results.isNotEmpty()
-            SearchType.USER -> userSearchResults.results.isNotEmpty()
-        }
+    fun retry(type: SearchType) {
+        if (status.value != State.FAILED) return
+        val current = results(type)
+        request(type, if (current.results.isEmpty()) 1 else current.page + 1)
     }
 
-    fun size(type: SearchType): Int {
-        return when (type) {
-            SearchType.ANIME, SearchType.MANGA -> aniMangaSearchResults.results.size
-            SearchType.CHARACTER -> characterSearchResults.results.size
-            SearchType.STUDIO -> studioSearchResults.results.size
-            SearchType.STAFF -> staffSearchResults.results.size
-            SearchType.USER -> userSearchResults.results.size
+    private fun request(type: SearchType, requestedPage: Int, debounce: Boolean = false) {
+        status.value = State.LOADING
+        active = viewModelScope.launch {
+            if (debounce) delay(400)
+            val query = results(type).search
+            val media = if (type == SearchType.ANIME || type == SearchType.MANGA) {
+                aniMangaSearchResults.run {
+                    copy(genres = genres?.toMutableList(), tags = tags?.toMutableList(),
+                        excludedGenres = excludedGenres?.toMutableList(),
+                        excludedTags = excludedTags?.toMutableList())
+                }
+            } else null
+            val response: SearchResults<*>? = try {
+                withContext(Dispatchers.IO) {
+                    when (type) {
+                        SearchType.ANIME, SearchType.MANGA -> requireNotNull(media).run {
+                            Anilist.query.searchAniManga(
+                                this.type, requestedPage, perPage, query, sort, genres, tags, this.status,
+                                source, format, countryOfOrigin, isAdult, onList, excludedGenres,
+                                excludedTags, startYear, seasonYear, season
+                            )
+                        }
+                        SearchType.CHARACTER -> Anilist.query.searchCharacters(requestedPage, query)
+                        SearchType.STUDIO -> Anilist.query.searchStudios(requestedPage, query)
+                        SearchType.STAFF -> Anilist.query.searchStaff(requestedPage, query)
+                        SearchType.USER -> Anilist.query.searchUsers(requestedPage, query)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            // Some providers swallow cancellation. Only the active request may mutate rows.
+            ensureActive()
+            when (response) {
+                is AniMangaSearchResults -> aniMangaSearchResults.results.addAll(response.results)
+                is CharacterSearchResults -> characterSearchResults.results.addAll(response.results)
+                is StudioSearchResults -> studioSearchResults.results.addAll(response.results)
+                is StaffSearchResults -> staffSearchResults.results.addAll(response.results)
+                is UserSearchResults -> userSearchResults.results.addAll(response.results)
+                else -> {
+                    status.value = State.FAILED
+                    return@launch
+                }
+            }
+            val current = results(type)
+            current.page = requestedPage
+            current.hasNextPage = response.hasNextPage && response.results.isNotEmpty()
+            status.value = if (current.results.isEmpty()) State.EMPTY else State.RESULTS
         }
     }
-
-    fun clearResults(type: SearchType) {
-        when (type) {
-            SearchType.ANIME, SearchType.MANGA -> aniMangaSearchResults.results.clear()
-            SearchType.CHARACTER -> characterSearchResults.results.clear()
-            SearchType.STUDIO -> studioSearchResults.results.clear()
-            SearchType.STAFF -> staffSearchResults.results.clear()
-            SearchType.USER -> userSearchResults.results.clear()
-        }
-    }
-
-    private suspend fun loadAniMangaSearch(r: AniMangaSearchResults) = aniMangaResult.postValue(
-        Anilist.query.searchAniManga(
-            r.type,
-            r.page,
-            r.perPage,
-            r.search,
-            r.sort,
-            r.genres,
-            r.tags,
-            r.status,
-            r.source,
-            r.format,
-            r.countryOfOrigin,
-            r.isAdult,
-            r.onList,
-            r.excludedGenres,
-            r.excludedTags,
-            r.startYear,
-            r.seasonYear,
-            r.season,
-        )
-    )
-
-    private suspend fun loadCharacterSearch(r: CharacterSearchResults) = characterResult.postValue(
-        Anilist.query.searchCharacters(
-            r.page,
-            r.search,
-        )
-    )
-
-    private suspend fun loadStudiosSearch(r: StudioSearchResults) = studioResult.postValue(
-        Anilist.query.searchStudios(
-            r.page,
-            r.search,
-        )
-    )
-
-    private suspend fun loadStaffSearch(r: StaffSearchResults) = staffResult.postValue(
-        Anilist.query.searchStaff(
-            r.page,
-            r.search,
-        )
-    )
-
-    private suspend fun loadUserSearch(r: UserSearchResults) = userResult.postValue(
-        Anilist.query.searchUsers(
-            r.page,
-            r.search,
-        )
-    )
-
-    private suspend fun loadNextAniMangaPage(r: AniMangaSearchResults) = aniMangaResult.postValue(
-        Anilist.query.searchAniManga(
-            r.type,
-            r.page + 1,
-            r.perPage,
-            r.search,
-            r.sort,
-            r.genres,
-            r.tags,
-            r.status,
-            r.source,
-            r.format,
-            r.countryOfOrigin,
-            r.isAdult,
-            r.onList,
-            r.excludedGenres,
-            r.excludedTags,
-            r.startYear,
-            r.seasonYear,
-            r.season
-        )
-    )
-
-    private suspend fun loadNextCharacterPage(r: CharacterSearchResults) =
-        characterResult.postValue(
-            Anilist.query.searchCharacters(
-                r.page + 1,
-                r.search,
-            )
-        )
-
-    private suspend fun loadNextStudiosPage(r: StudioSearchResults) = studioResult.postValue(
-        Anilist.query.searchStudios(
-            r.page + 1,
-            r.search,
-        )
-    )
-
-    private suspend fun loadNextStaffPage(r: StaffSearchResults) = staffResult.postValue(
-        Anilist.query.searchStaff(
-            r.page + 1,
-            r.search,
-        )
-    )
-
-    private suspend fun loadNextUserPage(r: UserSearchResults) = userResult.postValue(
-        Anilist.query.searchUsers(
-            r.page + 1,
-            r.search,
-        )
-    )
 }
 
 class GenresViewModel : ViewModel() {

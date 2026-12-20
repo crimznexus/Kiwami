@@ -22,7 +22,10 @@ import ani.dantotsu.parsers.HAnimeSources
 import ani.dantotsu.parsers.HMangaSources
 import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.px
-import ani.dantotsu.tryWithSuspend
+import ani.dantotsu.R
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,7 +35,7 @@ class SourceSearchDialogFragment : BottomSheetDialogFragment() {
     private var _binding: BottomSheetSourceSearchBinding? = null
     private val binding get() = _binding!!
     val model: MediaDetailsViewModel by activityViewModels()
-    private var searched = false
+    private var searchJob: Job? = null
     var anime = true
     var i: Int? = null
     var id: Int? = null
@@ -77,13 +80,43 @@ class SourceSearchDialogFragment : BottomSheetDialogFragment() {
                 fun search() {
                     binding.searchBarText.clearFocus()
                     imm.hideSoftInputFromWindow(binding.searchBarText.windowToken, 0)
-                    scope.launch {
-                        model.responses.postValue(
-                            withContext(Dispatchers.IO) {
-                                tryWithSuspend {
-                                    source.search(binding.searchBarText.text.toString())
-                                }
+                    val query = binding.searchBarText.text.toString().trim()
+                    searchJob?.cancel()
+                    binding.lookupStatus.visibility = View.GONE
+                    binding.searchProgress.visibility = View.VISIBLE
+                    searchJob = viewLifecycleOwner.lifecycleScope.launch {
+                        val j = try {
+                            withContext(Dispatchers.IO) { source.search(query) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        ensureActive()
+                        binding.searchProgress.visibility = View.GONE
+                        if (j.isNullOrEmpty()) {
+                            binding.lookupStatus.apply {
+                                setText(if (j == null) R.string.lookup_retry else R.string.lookup_empty)
+                                setOnClickListener { search() }
+                                isClickable = j == null
+                                visibility = View.VISIBLE
                             }
+                            if (j != null) binding.searchRecyclerView.visibility = View.GONE
+                            return@launch
+                        }
+                        binding.searchRecyclerView.visibility = View.VISIBLE
+                        binding.searchProgress.visibility = View.GONE
+                        binding.searchRecyclerView.adapter =
+                            if (media!!.anime != null) AnimeSourceAdapter(j, model, i!!, media!!.id, this@SourceSearchDialogFragment, scope)
+                            else if (media!!.format == "NOVEL") ani.dantotsu.media.novel.NovelSourceAdapter(j, model, i!!, media!!.id, this@SourceSearchDialogFragment, scope)
+                            else MangaSourceAdapter(j, model, i!!, media!!.id, this@SourceSearchDialogFragment, scope)
+                        binding.searchRecyclerView.layoutManager = GridLayoutManager(
+                            requireActivity(),
+                            clamp(
+                                requireActivity().resources.displayMetrics.widthPixels / 124f.px,
+                                1,
+                                4
+                            )
                         )
                     }
                 }
@@ -100,26 +133,7 @@ class SourceSearchDialogFragment : BottomSheetDialogFragment() {
                     }
                 }
                 binding.searchBar.setEndIconOnClickListener { search() }
-                if (!searched) search()
-                searched = true
-                model.responses.observe(viewLifecycleOwner) { j ->
-                    if (j != null) {
-                        binding.searchRecyclerView.visibility = View.VISIBLE
-                        binding.searchProgress.visibility = View.GONE
-                        binding.searchRecyclerView.adapter =
-                            if (media!!.anime != null) AnimeSourceAdapter(j, model, i!!, media!!.id, this, scope)
-                            else if (media!!.format == "NOVEL") ani.dantotsu.media.novel.NovelSourceAdapter(j, model, i!!, media!!.id, this, scope)
-                            else MangaSourceAdapter(j, model, i!!, media!!.id, this, scope)
-                        binding.searchRecyclerView.layoutManager = GridLayoutManager(
-                            requireActivity(),
-                            clamp(
-                                requireActivity().resources.displayMetrics.widthPixels / 124f.px,
-                                1,
-                                4
-                            )
-                        )
-                    }
-                }
+                search()
             }
         }
     }

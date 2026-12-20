@@ -29,7 +29,7 @@ internal object PreferencePackager {
     }
 
     fun unpack(decryptedJson: String): Boolean {
-        val imports = parse(decryptedJson) ?: return false
+        val imports = parse(decryptedJson)?.takeIf { it.isNotEmpty() } ?: return false
         PrefManager.applyImportedPrefs(imports)
         return true
     }

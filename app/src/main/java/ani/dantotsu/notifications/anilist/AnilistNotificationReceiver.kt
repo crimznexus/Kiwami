@@ -8,14 +8,18 @@ import ani.dantotsu.notifications.TaskScheduler
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.Logger
-import kotlinx.coroutines.runBlocking
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 
 class AnilistNotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         Logger.log("AnilistNotificationReceiver: onReceive")
-        runBlocking {
-            AnilistNotificationTask().execute(context)
-        }
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            AnilistNotificationWorker.WORK_NAME + ".alarm",
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<AnilistNotificationWorker>().build()
+        )
         val anilistInterval =
             AnilistNotificationWorker.checkIntervals[PrefManager.getVal(PrefName.AnilistNotificationInterval)]
         AlarmManagerScheduler(context).scheduleRepeatingTask(

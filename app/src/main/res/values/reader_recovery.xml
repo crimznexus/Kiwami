@@ -1,0 +1,8 @@
+<resources>
+    <string name="chapter_load_failure">Could not load chapter %1$s. Check your source or download.</string>
+    <string name="reader_restore_failure">Reopen the chapter from your library.</string>
+    <string name="page_load_retry">Page unavailable. Retry</string>
+    <string name="delete_after_reading">Delete chapters after reading</string>
+    <string name="delete_after_reading_help">For this title, remove the downloaded chapter when you reach the last page and go forward or exit. Paused in incognito mode.</string>
+    <string name="chapter_delete_failed">Could not remove the finished chapter. Check download folder access.</string>
+</resources>

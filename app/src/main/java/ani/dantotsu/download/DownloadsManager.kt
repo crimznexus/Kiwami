@@ -1,6 +1,7 @@
 package ani.dantotsu.download
 
 import android.content.Context
+import ani.dantotsu.download.manga.isPublishedPage
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import ani.dantotsu.download.DownloadCompat.Companion.removeDownloadCompat
@@ -25,7 +26,7 @@ import java.io.Serializable
 
 class DownloadsManager(private val context: Context) {
     private val gson = Gson()
-    private val downloadsList = loadDownloads().toMutableList()
+    private val downloadsList = java.util.concurrent.CopyOnWriteArrayList(loadDownloads())
 
     val mangaDownloadedTypes: List<DownloadedType>
         get() = downloadsList.filter { it.type == MediaType.MANGA }
@@ -49,91 +50,108 @@ class DownloadsManager(private val context: Context) {
         }
     }
 
+    /** Restore only published chapters. A missing index is never permission to delete a folder. */
+    fun recoverMangaIndex() {
+        val found = mutableListOf<DownloadedType>()
+        try {
+            val root = getBaseDirectory(context, MediaType.MANGA) ?: return
+            val known = mangaDownloadedTypes.map { it.titleName to it.chapterName }.toHashSet()
+            for (folder in root.listFiles()) {
+                val title = folder.name ?: continue
+                if (!folder.isDirectory) continue
+                val files = folder.listFiles()
+                if (files.none { it.name == "media.json" }) continue
+                for (chapter in files) {
+                    val name = chapter.name ?: continue
+                    if (!chapter.isDirectory || name.startsWith(".") || (title to name) in known) continue
+                    if (chapter.listFiles().any { it.isFile && it.name?.let(::isPublishedPage) == true }) {
+                        found.add(DownloadedType(title, name, MediaType.MANGA))
+                    }
+                }
+            }
+        } catch (e: SecurityException) {
+            Logger.log("Manga folder unavailable: $e")
+            return
+        }
+        if (found.isEmpty()) return
+        synchronized(this) {
+            for (entry in found) {
+                if (downloadsList.none { it.type == entry.type && it.titleName == entry.titleName &&
+                            it.chapterName == entry.chapterName }) downloadsList.add(entry)
+            }
+            saveDownloads()
+        }
+    }
+
+    @Synchronized
     fun addDownload(downloadedType: DownloadedType) {
+        downloadsList.removeAll { it.type == downloadedType.type && it.titleName == downloadedType.titleName &&
+                it.chapterName == downloadedType.chapterName }
         downloadsList.add(downloadedType)
         saveDownloads()
     }
 
-    fun removeDownload(
-        downloadedType: DownloadedType,
-        toast: Boolean = true,
-        onFinished: () -> Unit
-    ) {
-        removeDownloadCompat(context, downloadedType, toast)
-        downloadsList.removeAll { it.titleName == downloadedType.titleName && it.chapterName == downloadedType.chapterName }
-        CoroutineScope(Dispatchers.IO).launch {
-            removeDirectory(downloadedType, toast)
-            withContext(Dispatchers.Main) {
-                onFinished()
-            }
-        }
-        saveDownloads()
-    }
+    private val removed = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Int, String>>()
+    val finishedRemovals: kotlinx.coroutines.flow.SharedFlow<Pair<Int, String>> = removed
 
-    fun removeMedia(title: String, type: MediaType) {
-        removeMediaCompat(context, title, type)
-        val baseDirectory = getBaseDirectory(context, type)
-        val directory = baseDirectory?.findFolder(title)
-        if (directory?.exists() == true) {
-            val deleted = directory.deleteRecursively(context, false)
-            if (deleted) {
-                snackString("Successfully deleted")
-            } else {
-                snackString("Failed to delete directory")
-            }
-        } else {
-            snackString("Directory does not exist")
-            cleanDownloads()
-        }
-        when (type) {
-            MediaType.MANGA -> {
-                downloadsList.removeAll { it.titleName == title && it.type == MediaType.MANGA }
-            }
+    // The reader may finish before the document provider responds.
+    private val cleanupScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
-            MediaType.ANIME -> {
-                downloadsList.removeAll { it.titleName == title && it.type == MediaType.ANIME }
-            }
-
-            MediaType.NOVEL -> {
-                downloadsList.removeAll { it.titleName == title && it.type == MediaType.NOVEL }
-            }
-        }
-        saveDownloads()
-    }
-
-    private fun cleanDownloads() {
-        cleanDownload(MediaType.MANGA)
-        cleanDownload(MediaType.ANIME)
-        cleanDownload(MediaType.NOVEL)
-    }
-
-    private fun cleanDownload(type: MediaType) {
-        // remove all folders that are not in the downloads list
-        val directory = getBaseDirectory(context, type)
-        val downloadsSubLists = when (type) {
-            MediaType.MANGA -> mangaDownloadedTypes
-            MediaType.ANIME -> animeDownloadedTypes
-            else -> novelDownloadedTypes
-        }
-        if (directory?.exists() == true && directory.isDirectory) {
-            val files = directory.listFiles()
-            for (file in files) {
-                if (!downloadsSubLists.any { it.titleName == file.name }) {
-                    file.deleteRecursively(context, false)
+    fun removeFinishedChapter(mediaId: Int, key: String, title: String, name: String, pages: Set<String>) {
+        cleanupScope.launch {
+            val entry = mangaDownloadedTypes.singleOrNull {
+                it.titleName == title && it.chapterName == name
+            } ?: return@launch
+            try {
+                val folder = getBaseDirectory(context, MediaType.MANGA)
+                    ?.findFolder(title)?.findFolder(name) ?: error("Missing download directory")
+                if (!deleteVerifiedChapter(folder, pages)) return@launch
+                synchronized(this@DownloadsManager) {
+                    downloadsList.removeAll { it === entry }
+                    saveDownloads()
+                }
+                removed.emit(mediaId to key)
+            } catch (e: Exception) {
+                Logger.log("Could not remove finished chapter: $e")
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(context, ani.dantotsu.R.string.chapter_delete_failed,
+                        android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
-        //now remove all downloads that do not have a folder
-        val iterator = downloadsList.iterator()
-        while (iterator.hasNext()) {
-            val download = iterator.next()
-            val downloadDir = directory?.findFolder(download.titleName)
-            if ((downloadDir?.exists() == false && download.type == type) || download.titleName.isBlank()) {
-                iterator.remove()
+    }
+
+    fun removeDownload(downloadedType: DownloadedType, toast: Boolean = true, onFinished: () -> Unit) {
+        val legacyDeleted = removeDownloadCompat(context, downloadedType, toast)
+        CoroutineScope(Dispatchers.IO).launch {
+            val directory = getBaseDirectory(context, downloadedType.type)
+                ?.findFolder(downloadedType.titleName)?.findFolder(downloadedType.chapterName)
+            val deleted = directory?.deleteRecursively(context, false) ?: legacyDeleted
+            if (deleted) synchronized(this@DownloadsManager) {
+                downloadsList.removeAll { it.type == downloadedType.type && it.titleName == downloadedType.titleName &&
+                        it.chapterName == downloadedType.chapterName }
+                saveDownloads()
+            }
+            withContext(Dispatchers.Main) {
+                if (deleted) {
+                    if (toast && !legacyDeleted) snackString("Successfully deleted")
+                    onFinished()
+                } else if (toast) snackString("Failed to delete directory")
             }
         }
     }
 
+    fun removeMedia(title: String, type: MediaType) {
+        val legacyDeleted = removeMediaCompat(context, title, type)
+        val directory = getBaseDirectory(context, type)?.findFolder(title)
+        if (directory?.deleteRecursively(context, false) ?: legacyDeleted) {
+            synchronized(this) {
+                downloadsList.removeAll { it.titleName == title && it.type == type }
+                saveDownloads()
+            }
+            snackString("Successfully deleted")
+        } else snackString("Failed to delete directory")
+    }
     fun moveDownloadsDir(
         context: Context,
         oldUri: Uri,
@@ -226,25 +244,6 @@ class DownloadsManager(private val context: Context) {
             downloadsList.any { it.titleName == title && it.chapterName == chapter }
         } else {
             downloadsList.any { it.titleName == title && it.chapterName == chapter && it.type == type }
-        }
-    }
-
-    private fun removeDirectory(downloadedType: DownloadedType, toast: Boolean) {
-        val baseDirectory = getBaseDirectory(context, downloadedType.type)
-        val directory =
-            baseDirectory?.findFolder(downloadedType.titleName)
-                ?.findFolder(downloadedType.chapterName)
-        downloadsList.removeAll { it.titleName == downloadedType.titleName && it.chapterName == downloadedType.chapterName }
-        // Check if the directory exists and delete it recursively
-        if (directory?.exists() == true) {
-            val deleted = directory.deleteRecursively(context, false)
-            if (deleted) {
-                if (toast) snackString("Successfully deleted")
-            } else {
-                snackString("Failed to delete directory")
-            }
-        } else {
-            snackString("Directory does not exist")
         }
     }
 
@@ -424,4 +423,18 @@ data class DownloadedType(
         get() = chapter ?: pChapter.findValidName()
     val uniqueName: String
         get() = "$chapterName-${scanlator}"
+}
+
+
+/** Limit automatic cleanup to the exact published pages the reader opened. */
+internal fun deleteVerifiedChapter(folder: DocumentFile, pages: Set<String>): Boolean {
+    if (pages.isEmpty() || !folder.isDirectory || folder.name?.startsWith(".") != false) return false
+    val files = folder.listFiles()
+    if (files.any { !it.isFile }) return false
+    val images = files.filter { isPublishedPage(it.name.orEmpty()) }
+    if (images.size != pages.size || images.any { it.uri.toString() !in pages }) return false
+    if (files.any { !isPublishedPage(it.name.orEmpty()) &&
+            it.name !in setOf(".kiwami-enhanced", ".kiwami-enhanced.json") }) return false
+    check(folder.delete()) { "Provider rejected chapter deletion" }
+    return true
 }

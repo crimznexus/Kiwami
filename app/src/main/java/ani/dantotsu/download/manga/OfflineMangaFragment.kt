@@ -178,7 +178,8 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
                     requireActivity(),
                     Intent(requireContext(), MediaDetailsActivity::class.java)
                         .putExtra("media", media)
-                        .putExtra("download", true),
+                        .putExtra("download", true)
+                        .putExtra("downloadFolder", download.titleName),
                     null
                 )
             }
@@ -246,6 +247,7 @@ class OfflineMangaFragment : Fragment(), OfflineMangaSearchListener {
     private fun getDownloads() {
         downloadsJob?.cancel()
         downloadsJob = viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) { downloadManager.recoverMangaIndex() }
             val entries = (downloadManager.mangaDownloadedTypes + downloadManager.novelDownloadedTypes)
                 .distinctBy { it.type to it.titleName.findValidName() }
             downloads = withContext(Dispatchers.IO) {

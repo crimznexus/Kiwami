@@ -25,6 +25,14 @@
             app:drawableTint="?attr/colorOnBackground" />
 
 
+        <Button
+            android:id="@+id/lookupStatus"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:accessibilityLiveRegion="polite"
+            android:visibility="gone" />
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerView"
             android:layout_width="match_parent"

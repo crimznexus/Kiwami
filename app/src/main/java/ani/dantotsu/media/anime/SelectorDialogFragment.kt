@@ -59,7 +59,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import tachiyomi.core.util.lang.launchIO
 import uy.kohesive.injekt.Injekt
@@ -470,171 +469,179 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                 }
             }
             binding.urlDownload.setSafeOnClickListener {
-                media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!.selectedExtractor =
-                    extractor.server.name
-                media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!.selectedVideo =
-                    position
-                if ((PrefManager.getVal(PrefName.DownloadManager) as Int) != 0) {
-                    download(
-                        requireActivity(),
-                        media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!,
-                        media!!.userPreferredName
-                    )
-                } else {
-                    val downloadAddonManager: DownloadAddonManager = Injekt.get()
-                    if (!downloadAddonManager.isAvailable()) {
-                        val context = currContext() ?: requireContext()
-                        context.customAlertDialog().apply {
-                            setTitle(R.string.download_addon_not_installed)
-                            setMessage(R.string.would_you_like_to_install)
-                            setPosButton(R.string.yes) {
-                                ContextCompat.startActivity(
-                                    context,
-                                    Intent(context, SettingsAddonActivity::class.java),
-                                    null
-                                )
+                if (!binding.urlDownload.isEnabled) return@setSafeOnClickListener
+                binding.urlDownload.isEnabled = false
+                viewLifecycleOwner.lifecycleScope.launch downloadAction@{
+                    try {
+                        media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!.selectedExtractor =
+                            extractor.server.name
+                        media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!.selectedVideo =
+                            position
+                        if ((PrefManager.getVal(PrefName.DownloadManager) as Int) != 0) {
+                            download(
+                                requireActivity(),
+                                media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!,
+                                media!!.userPreferredName
+                            )
+                        } else {
+                            val downloadAddonManager: DownloadAddonManager = Injekt.get()
+                            if (!downloadAddonManager.isAvailable()) {
+                                val context = currContext() ?: requireContext()
+                                context.customAlertDialog().apply {
+                                    setTitle(R.string.download_addon_not_installed)
+                                    setMessage(R.string.would_you_like_to_install)
+                                    setPosButton(R.string.yes) {
+                                        ContextCompat.startActivity(
+                                            context,
+                                            Intent(context, SettingsAddonActivity::class.java),
+                                            null
+                                        )
+                                    }
+                                    setNegButton(R.string.no) {
+                                        return@setNegButton
+                                    }
+                                    show()
+                                }
+                                dismiss()
+                                return@downloadAction
                             }
-                            setNegButton(R.string.no) {
-                                return@setNegButton
+                            val episode =
+                                media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!
+                            val selectedVideo =
+                                if (extractor.videos.size > episode.selectedVideo) extractor.videos[episode.selectedVideo] else null
+                            val subtitleNames = subtitles.map { it.language }
+                            var selectedSubtitles: MutableList<Pair<String, String>> = mutableListOf()
+                            var selectedAudioTracks: MutableList<Pair<String, String>> = mutableListOf()
+                            val activity = currActivity() ?: requireActivity()
+                            selectedVideo?.file?.url?.let { url ->
+                                if (url.startsWith("magnet:") || url.endsWith(".torrent")) {
+                                    val torrentExtension = Injekt.get<TorrentAddonManager>()
+                                    if (!torrentExtension.isAvailable()) {
+                                        toast(R.string.torrent_addon_not_available)
+                                        return@downloadAction
+                                    }
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            val extension = torrentExtension.extension!!.extension
+                                            torrentExtension.torrentHash?.let {
+                                                extension.removeTorrent(it)
+                                            }
+                                            val index = if (url.contains("index=")) {
+                                                url.substringAfter("index=").toIntOrNull() ?: 0
+                                            } else 0
+                                            Logger.log("Sending: ${url}, ${selectedVideo.quality}, $index")
+                                            val currentTorrent = extension.addTorrent(
+                                                url, selectedVideo.quality.toString(), "", "", false
+                                            )
+                                            torrentExtension.torrentHash = currentTorrent.hash
+                                            selectedVideo.file.url =
+                                                extension.getLink(currentTorrent, index)
+                                            Logger.log("Received: ${selectedVideo.file.url}")
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Injekt.get<CrashlyticsInterface>().logException(e)
+                                        Logger.log(e)
+                                        toast("Error starting video: ${e.message}")
+                                        return@downloadAction
+                                    }
+                                }
                             }
-                            show()
+                            val currContext = currContext() ?: requireContext()
+                            fun go() {
+                                if (selectedVideo != null) {
+                                    Helper.startAnimeDownloadService(
+                                        activity,
+                                        media!!.mainName(),
+                                        episode.number,
+                                        selectedVideo,
+                                        selectedSubtitles,
+                                        selectedAudioTracks,
+                                        media,
+                                        episode.thumb?.url ?: media!!.banner ?: media!!.cover
+                                    )
+                                    broadcastDownloadStarted(episode.number, activity)
+                                } else {
+                                    snackString(R.string.no_video_selected)
+                                }
+                            }
+
+                            fun checkAudioTracks() {
+                                val audioTracks = extractor.audioTracks.map { it.lang }
+                                if (audioTracks.isNotEmpty()) {
+                                    val audioNamesArray = audioTracks.toTypedArray()
+                                    val checkedItems = BooleanArray(audioNamesArray.size) { false }
+
+                                    currContext.customAlertDialog().apply { // ToTest
+                                        setTitle(R.string.download_audio_tracks)
+                                        multiChoiceItems(audioNamesArray, checkedItems) {
+                                            it.forEachIndexed { index, isChecked ->
+                                                val audioPair = Pair(
+                                                    extractor.audioTracks[index].url,
+                                                    extractor.audioTracks[index].lang
+                                                )
+                                                if (isChecked) {
+                                                    selectedAudioTracks.add(audioPair)
+                                                } else {
+                                                    selectedAudioTracks.remove(audioPair)
+                                                }
+                                            }
+                                        }
+                                        setPosButton(R.string.download) {
+                                            go()
+                                        }
+                                        setNegButton(R.string.skip) {
+                                            selectedAudioTracks = mutableListOf()
+                                            go()
+                                        }
+                                        setNeutralButton(R.string.cancel) {
+                                            selectedAudioTracks = mutableListOf()
+                                        }
+                                        show()
+                                    }
+                                } else {
+                                    go()
+                                }
+                            }
+                            if (subtitles.isNotEmpty()) { // ToTest
+                                val subtitleNamesArray = subtitleNames.toTypedArray()
+                                val checkedItems = BooleanArray(subtitleNamesArray.size) { false }
+
+                                currContext.customAlertDialog().apply {
+                                    setTitle(R.string.download_subtitle)
+                                    multiChoiceItems(subtitleNamesArray, checkedItems) {
+                                        it.forEachIndexed { index, isChecked ->
+                                            val subtitlePair =
+                                                Pair(subtitles[index].file.url, subtitles[index].language)
+                                            if (isChecked) {
+                                                selectedSubtitles.add(subtitlePair)
+                                            } else {
+                                                selectedSubtitles.remove(subtitlePair)
+                                            }
+                                        }
+                                    }
+                                    setPosButton(R.string.download) {
+                                        checkAudioTracks()
+                                    }
+                                    setNegButton(R.string.skip) {
+                                        selectedSubtitles = mutableListOf()
+                                        checkAudioTracks()
+                                    }
+                                    setNeutralButton(R.string.cancel) {
+                                        selectedSubtitles = mutableListOf()
+                                    }
+                                    show()
+                                }
+                            } else {
+                                checkAudioTracks()
+                            }
                         }
                         dismiss()
-                        return@setSafeOnClickListener
-                    }
-                    val episode =
-                        media!!.anime!!.episodes!![media!!.anime!!.selectedEpisode!!]!!
-                    val selectedVideo =
-                        if (extractor.videos.size > episode.selectedVideo) extractor.videos[episode.selectedVideo] else null
-                    val subtitleNames = subtitles.map { it.language }
-                    var selectedSubtitles: MutableList<Pair<String, String>> = mutableListOf()
-                    var selectedAudioTracks: MutableList<Pair<String, String>> = mutableListOf()
-                    val activity = currActivity() ?: requireActivity()
-                    selectedVideo?.file?.url?.let { url ->
-                        if (url.startsWith("magnet:") || url.endsWith(".torrent")) {
-                            val torrentExtension = Injekt.get<TorrentAddonManager>()
-                            if (!torrentExtension.isAvailable()) {
-                                toast(R.string.torrent_addon_not_available)
-                                return@setSafeOnClickListener
-                            }
-                            runBlocking {
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        val extension = torrentExtension.extension!!.extension
-                                        torrentExtension.torrentHash?.let {
-                                            extension.removeTorrent(it)
-                                        }
-                                        val index = if (url.contains("index=")) {
-                                            url.substringAfter("index=").toIntOrNull() ?: 0
-                                        } else 0
-                                        Logger.log("Sending: ${url}, ${selectedVideo.quality}, $index")
-                                        val currentTorrent = extension.addTorrent(
-                                            url, selectedVideo.quality.toString(), "", "", false
-                                        )
-                                        torrentExtension.torrentHash = currentTorrent.hash
-                                        selectedVideo.file.url =
-                                            extension.getLink(currentTorrent, index)
-                                        Logger.log("Received: ${selectedVideo.file.url}")
-                                    }
-                                } catch (e: Exception) {
-                                    Injekt.get<CrashlyticsInterface>().logException(e)
-                                    Logger.log(e)
-                                    toast("Error starting video: ${e.message}")
-                                    return@runBlocking
-                                }
-                            }
-                        }
-                    }
-                    val currContext = currContext() ?: requireContext()
-                    fun go() {
-                        if (selectedVideo != null) {
-                            Helper.startAnimeDownloadService(
-                                activity,
-                                media!!.mainName(),
-                                episode.number,
-                                selectedVideo,
-                                selectedSubtitles,
-                                selectedAudioTracks,
-                                media,
-                                episode.thumb?.url ?: media!!.banner ?: media!!.cover
-                            )
-                            broadcastDownloadStarted(episode.number, activity)
-                        } else {
-                            snackString(R.string.no_video_selected)
-                        }
-                    }
-
-                    fun checkAudioTracks() {
-                        val audioTracks = extractor.audioTracks.map { it.lang }
-                        if (audioTracks.isNotEmpty()) {
-                            val audioNamesArray = audioTracks.toTypedArray()
-                            val checkedItems = BooleanArray(audioNamesArray.size) { false }
-
-                            currContext.customAlertDialog().apply { // ToTest
-                                setTitle(R.string.download_audio_tracks)
-                                multiChoiceItems(audioNamesArray, checkedItems) {
-                                    it.forEachIndexed { index, isChecked ->
-                                        val audioPair = Pair(
-                                            extractor.audioTracks[index].url,
-                                            extractor.audioTracks[index].lang
-                                        )
-                                        if (isChecked) {
-                                            selectedAudioTracks.add(audioPair)
-                                        } else {
-                                            selectedAudioTracks.remove(audioPair)
-                                        }
-                                    }
-                                }
-                                setPosButton(R.string.download) {
-                                    go()
-                                }
-                                setNegButton(R.string.skip) {
-                                    selectedAudioTracks = mutableListOf()
-                                    go()
-                                }
-                                setNeutralButton(R.string.cancel) {
-                                    selectedAudioTracks = mutableListOf()
-                                }
-                                show()
-                            }
-                        } else {
-                            go()
-                        }
-                    }
-                    if (subtitles.isNotEmpty()) { // ToTest
-                        val subtitleNamesArray = subtitleNames.toTypedArray()
-                        val checkedItems = BooleanArray(subtitleNamesArray.size) { false }
-
-                        currContext.customAlertDialog().apply {
-                            setTitle(R.string.download_subtitle)
-                            multiChoiceItems(subtitleNamesArray, checkedItems) {
-                                it.forEachIndexed { index, isChecked ->
-                                    val subtitlePair =
-                                        Pair(subtitles[index].file.url, subtitles[index].language)
-                                    if (isChecked) {
-                                        selectedSubtitles.add(subtitlePair)
-                                    } else {
-                                        selectedSubtitles.remove(subtitlePair)
-                                    }
-                                }
-                            }
-                            setPosButton(R.string.download) {
-                                checkAudioTracks()
-                            }
-                            setNegButton(R.string.skip) {
-                                selectedSubtitles = mutableListOf()
-                                checkAudioTracks()
-                            }
-                            setNeutralButton(R.string.cancel) {
-                                selectedSubtitles = mutableListOf()
-                            }
-                            show()
-                        }
-                    } else {
-                        checkAudioTracks()
+                    } finally {
+                        binding.urlDownload.isEnabled = true
                     }
                 }
-                dismiss()
             }
             if (video.format == VideoType.CONTAINER) {
                 binding.urlSize.isVisible = video.size != null

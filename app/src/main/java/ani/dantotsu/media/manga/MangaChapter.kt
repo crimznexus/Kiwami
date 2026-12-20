@@ -27,6 +27,11 @@ data class MangaChapter(
     )
 
     private val images = mutableListOf<MangaImage>()
+    fun discardDownloadedPages() {
+        images.clear()
+        dualPages.clear()
+    }
+
     fun images(): List<MangaImage> = images
     fun addImages(image: List<MangaImage>) {
         if (images.isNotEmpty()) return

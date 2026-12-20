@@ -11,14 +11,13 @@ class DualPageAdapter(
     val chapter: MangaChapter
 ) : ImageAdapter(activity, chapter) {
 
-    private val pages = chapter.dualPages()
 
     override suspend fun loadBitmap(position: Int, parent: View): Bitmap? {
-        val img1 = pages[position].first
+        val img1 = images.getOrNull(position * 2) ?: return null
         val link1 = img1.url
         if (link1.url.isEmpty()) return null
 
-        val img2 = pages[position].second
+        val img2 = images.getOrNull(position * 2 + 1)
         val link2 = img2?.url
         if (link2?.url?.isEmpty() == true) return null
 
@@ -50,5 +49,5 @@ class DualPageAdapter(
         } else bitmap1
     }
 
-    override fun getItemCount(): Int = pages.size
+    override fun getItemCount(): Int = (images.size + 1) / 2
 }

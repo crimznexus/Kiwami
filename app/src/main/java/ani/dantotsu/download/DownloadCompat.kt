@@ -329,7 +329,7 @@ class DownloadCompat {
         }
 
         @Deprecated("external storage is deprecated, use SAF instead")
-        fun removeMediaCompat(context: Context, title: String, type: MediaType) {
+        fun removeMediaCompat(context: Context, title: String, type: MediaType): Boolean {
             val subDirectory = if (type == MediaType.MANGA) {
                 "Manga"
             } else if (type == MediaType.ANIME) {
@@ -341,13 +341,11 @@ class DownloadCompat {
                 context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
                 "ReDantotsu/$subDirectory/$title"
             )
-            if (directory.exists()) {
-                directory.deleteRecursively()
-            }
+            return directory.exists() && directory.deleteRecursively()
         }
 
         @Deprecated("external storage is deprecated, use SAF instead")
-        fun removeDownloadCompat(context: Context, downloadedType: DownloadedType, toast: Boolean) {
+        fun removeDownloadCompat(context: Context, downloadedType: DownloadedType, toast: Boolean): Boolean {
             val directory = if (downloadedType.type == MediaType.MANGA) {
                 File(
                     context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
@@ -376,7 +374,9 @@ class DownloadCompat {
                             .show()
                     }
                 }
+                return deleted
             }
+            return false
         }
 
         private val animeLocation = "ReDantotsu/Anime"

@@ -1,0 +1,5 @@
+<resources>
+    <string name="lookup_empty">No matches found</string>
+    <string name="lookup_retry">Search failed. Tap to retry</string>
+    <string name="image_lookup_retry">Could not search this image. Tap to retry</string>
+</resources>

@@ -33,6 +33,22 @@ class MangaPublicationTest {
         assertEquals("old", File(root, "chapter/000.jpg").readText())
     }
 
+    @Test
+    fun cleanupRequiresExactPagesAndPreservesUnreadChapters() = withDirectory { root ->
+        val read = chapter(root, "read", "finished")
+        val next = chapter(root, "next", "unread")
+        val folder = DocumentFile.fromFile(read)
+        val pages = folder.listFiles().map { it.uri.toString() }.toSet()
+        assertFalse(ani.dantotsu.download.deleteVerifiedChapter(DocumentFile.fromFile(next), pages))
+        assertFalse(ani.dantotsu.download.deleteVerifiedChapter(folder, emptySet()))
+        val extra = File(read, "001.jpg").apply { writeText("another page") }
+        assertFalse(ani.dantotsu.download.deleteVerifiedChapter(folder, pages))
+        assertTrue(extra.delete())
+        assertTrue(ani.dantotsu.download.deleteVerifiedChapter(folder, pages))
+        assertFalse(read.exists())
+        assertEquals("unread", File(next, "000.jpg").readText())
+    }
+
     private fun withDirectory(test: (File) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "manga-publication-${UUID.randomUUID()}")

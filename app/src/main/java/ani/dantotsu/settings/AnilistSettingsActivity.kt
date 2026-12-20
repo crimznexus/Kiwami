@@ -1,5 +1,6 @@
 package ani.dantotsu.settings
 
+import ani.dantotsu.connections.anilist.CustomListStore
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -163,11 +164,13 @@ class AnilistSettingsActivity : AppCompatActivity() {
 
             val containers =
                 listOf(binding.animeCustomListsContainer, binding.mangaCustomListsContainer)
-            val customLists = listOf(Anilist.animeCustomLists, Anilist.mangaCustomLists)
+            initialAnime = CustomListStore.names(true).toList()
+            initialManga = CustomListStore.names(false).toList()
+            val customLists = listOf(initialAnime, initialManga)
             val buttons = listOf(binding.addAnimeListButton, binding.addMangaListButton)
 
             containers.forEachIndexed { index, container ->
-                customLists[index]?.forEach { listName ->
+                customLists[index].forEach { listName ->
                     addCustomListItem(listName, container, index == 0)
                 }
             }
@@ -267,71 +270,74 @@ class AnilistSettingsActivity : AppCompatActivity() {
         val textInputLayout = customListItemView.findViewById<TextInputLayout>(R.id.customListItem)
         val editText = textInputLayout.editText as? TextInputEditText
         editText?.setText(listName)
+        customListItemView.tag = listName
         textInputLayout.setEndIconOnClickListener {
-            val name = editText?.text.toString()
-            if (name.isNotEmpty()) {
-                val listExists = if (isAnime) {
-                    Anilist.animeCustomLists?.contains(name) ?: false
-                } else {
-                    Anilist.mangaCustomLists?.contains(name) ?: false
-                }
-
-                if (listExists) {
-                    customAlertDialog().apply {
-                        setTitle(getString(R.string.delete_custom_list))
-                        setMessage(getString(R.string.delete_custom_list_confirm, name))
-                        setPosButton(getString(R.string.delete)) {
-                            deleteCustomList(name, isAnime)
-                            container.removeView(customListItemView)
-                        }
-                        setNegButton(getString(R.string.cancel))
-                    }.show()
-                } else {
-                    container.removeView(customListItemView)
-                }
-            } else {
+            if (writingLists) return@setEndIconOnClickListener
+            // Editing the text must never redirect deletion to another saved list.
+            val savedName = customListItemView.tag as String
+            if (savedName.isEmpty()) {
                 container.removeView(customListItemView)
+                return@setEndIconOnClickListener
             }
+            customAlertDialog().apply {
+                setTitle(getString(R.string.delete_custom_list))
+                setMessage(getString(R.string.delete_custom_list_confirm, savedName))
+                setPosButton(getString(R.string.delete)) {
+                    writeLists {
+                        if (CustomListStore.delete(isAnime, savedName)) {
+                            if (isAnime) initialAnime = initialAnime - savedName
+                            else initialManga = initialManga - savedName
+                            container.removeView(customListItemView)
+                            toast(getString(R.string.list_deleted))
+                        } else toast(getString(R.string.list_delete_failed))
+                    }
+                }
+                setNegButton(getString(R.string.cancel))
+            }.show()
         }
         container.addView(customListItemView)
     }
 
-    private fun deleteCustomList(name: String, isAnime: Boolean) {
+    private var initialAnime = emptyList<String>()
+    private var initialManga = emptyList<String>()
+    private var writingLists = false
+
+    private fun writeLists(block: suspend () -> Unit) {
+        if (writingLists) return
+        writingLists = true
+        binding.SettingsAnilistCustomListSave.isEnabled = false
         lifecycleScope.launch {
-            val type = if (isAnime) "ANIME" else "MANGA"
-            val success = anilistMutations.deleteCustomList(name, type)
-            if (success) {
-                if (isAnime) {
-                    Anilist.animeCustomLists = Anilist.animeCustomLists?.filter { it != name }
-                } else {
-                    Anilist.mangaCustomLists = Anilist.mangaCustomLists?.filter { it != name }
-                }
-                toast("Custom list deleted")
-            } else {
-                toast("Failed to delete custom list")
+            try {
+                block()
+            } finally {
+                writingLists = false
+                binding.SettingsAnilistCustomListSave.isEnabled = true
             }
         }
     }
 
-    private fun saveCustomLists() {
-        val animeCustomLists = binding.animeCustomListsContainer.children
-            .mapNotNull { (it.findViewById<TextInputLayout>(R.id.customListItem).editText as? TextInputEditText)?.text?.toString() }
-            .filter { it.isNotEmpty() }
-            .toList()
-        val mangaCustomLists = binding.mangaCustomListsContainer.children
-            .mapNotNull { (it.findViewById<TextInputLayout>(R.id.customListItem).editText as? TextInputEditText)?.text?.toString() }
-            .filter { it.isNotEmpty() }
-            .toList()
+    private fun LinearLayout.editedNames() = children.map {
+        it.findViewById<TextInputLayout>(R.id.customListItem).editText?.text.toString().trim()
+    }.toList()
 
-        lifecycleScope.launch {
-            val success = anilistMutations.updateCustomLists(animeCustomLists, mangaCustomLists)
-            if (success) {
-                Anilist.animeCustomLists = animeCustomLists
-                Anilist.mangaCustomLists = mangaCustomLists
-                toast("Custom lists saved")
-            } else {
-                toast("Failed to save custom lists")
-            }
+    private fun saveCustomLists() {
+        val anime = binding.animeCustomListsContainer.editedNames()
+        val manga = binding.mangaCustomListsContainer.editedNames()
+        if (!CustomListStore.valid(anime) || !CustomListStore.valid(manga)) {
+            toast(getString(R.string.invalid_custom_list_names))
+            return
+        }
+        val changedAnime = anime.takeIf { it != initialAnime }
+        val changedManga = manga.takeIf { it != initialManga }
+        if (changedAnime == null && changedManga == null) return
+        writeLists {
+            if (CustomListStore.save(initialAnime, changedAnime, initialManga, changedManga)) {
+                initialAnime = anime
+                initialManga = manga
+                binding.animeCustomListsContainer.children.zip(anime.asSequence()).forEach { (view, name) -> view.tag = name }
+                binding.mangaCustomListsContainer.children.zip(manga.asSequence()).forEach { (view, name) -> view.tag = name }
+                toast(getString(R.string.custom_list_saved))
+            } else toast(getString(R.string.custom_list_save_failed))
         }
     }
 }

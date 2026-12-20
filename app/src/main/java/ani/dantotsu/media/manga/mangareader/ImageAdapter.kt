@@ -2,6 +2,7 @@ package ani.dantotsu.media.manga.mangareader
 
 import android.animation.ObjectAnimator
 import android.content.res.Resources.getSystem
+import kotlinx.coroutines.ensureActive
 import android.graphics.Bitmap
 import android.view.LayoutInflater
 import android.view.View
@@ -56,6 +57,7 @@ open class ImageAdapter(
         imageView.visibility = View.GONE
 
         val bitmap = loadBitmap(position, parent) ?: return false
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
         var sWidth = getSystem().displayMetrics.widthPixels
         var sHeight = getSystem().displayMetrics.heightPixels
